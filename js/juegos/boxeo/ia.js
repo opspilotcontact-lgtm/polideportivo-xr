@@ -318,7 +318,7 @@ export class IA {
     const guardia = (L) => {
       const s = L === 'I' ? 1 : -1;
       const baja = 0.17 * cans + (this.aturdido > 0 ? 0.08 : 0) + (this.estado === 'descanso' ? 0.55 : 0);
-      const loc = L === 'I' ? _v.set(0.075, -0.05 - baja, 0.22 - baja * 0.3) : _v.set(-0.07, -0.085 - baja, 0.13 - baja * 0.2);
+      const loc = L === 'I' ? _v.set(0.1, -0.085 - baja, 0.2 - baja * 0.3) : _v.set(-0.085, -0.1 - baja, 0.12 - baja * 0.2);
       if (this.estado === 'descanso') loc.set(s * 0.26, -0.75, 0.05);
       // posición relativa a la cabeza, orientada con el cuerpo
       loc.applyQuaternion(R.base.quaternion);

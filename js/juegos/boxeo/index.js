@@ -303,7 +303,10 @@ class Boxeo {
     // apuntar: rayo del ratón
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(e.der.quat);
     const ojo = cam.getWorldPosition(new THREE.Vector3());
-    const blanco = ojo.clone().addScaledVector(dir, 0.95);
+    // el blanco está a la profundidad de la cabeza del rival; si el ratón apunta cerca, ayuda a apuntar
+    const cabR = this.R.alturaCabeza();
+    const blanco = ojo.clone().addScaledVector(dir, clamp(cabR.distanceTo(ojo), 0.45, 1.1));
+    if (blanco.distanceTo(cabR) < 0.3) blanco.lerp(cabR, 0.6);
     const gp = this.pc.golpe;
     if (!gp[m.lado]) {
       const pulsa = m.lado === 'der' ? (e.der.pulsado('gatillo') && !e.der.ocupadaUI ? 'recto' : e.der.pulsado('agarre') ? 'gancho' : null)
@@ -357,7 +360,7 @@ class Boxeo {
     const B = R.pecho.getWorldPosition(new THREE.Vector3()).add(this._v.set(0, 0.1, 0));
     const rT = 0.15 * R.cx.w + R_GUANTE;
     for (const m of this.jug.manos) {
-      if (m.enfriar > 0) continue;
+      if (m.enfriar > 0 || m.vel.lengthSq() < 1.2 * 1.2) continue;
       pL.copy(m.pre).applyMatrix4(invPrev); cL.copy(m.pos).applyMatrix4(inv);
       const largo = m.pre.distanceTo(m.pos);
       const n = Math.max(1, Math.ceil(largo / 0.015));
@@ -368,7 +371,7 @@ class Boxeo {
         // ¿guante o antebrazo del rival en medio? → bloqueo
         for (const L of ['I', 'D']) {
           const b = R.brazos[L];
-          if (pt.distanceToSquared(b.centro) < (0.07 + R_GUANTE) ** 2 || dist2PuntoSegmento(pt, b.E, b.F) < (0.045 + R_GUANTE) ** 2) { res = { tipo: 'bloqueo', punto: pt.clone(), L }; break; }
+          if (pt.distanceToSquared(b.centro) < (0.058 + R_GUANTE) ** 2 || dist2PuntoSegmento(pt, b.E, b.F) < (0.038 + R_GUANTE * 0.8) ** 2) { res = { tipo: 'bloqueo', punto: pt.clone(), L }; break; }
         }
         if (res) break;
         loc.lerpVectors(pL, cL, s);
@@ -409,7 +412,7 @@ class Boxeo {
     if (vImp < 0.9) { a.sonar(res.tipo === 'cabeza' ? 'cara0' : 'cuerpo0', { en: res.punto, volumen: 0.12, tono: 1.3 }); return; }
     const cans = 0.55 + 0.45 * this.jug.aguante / 100;
     const contra = ia.atacando;
-    let D = 1.7 * Math.pow(Math.max(0, vImp - 0.8), 1.35) * cans * (contra ? 1.4 : 1);
+    let D = 1.15 * Math.pow(Math.max(0, vImp - 0.9), 1.3) * cans * (contra ? 1.4 : 1);
     const dir = m.vel.clone().normalize();
     const J = dir.clone().multiplyScalar(2.3 * vImp * 0.55);
     if (res.tipo === 'cabeza') {
@@ -607,7 +610,7 @@ class Boxeo {
         void main(){ vec2 p = vUv * 2. - 1.; float r = length(p * vec2(1.0, 1.15));
           float vig = smoothstep(0.25, 1.3, r);
           vec3 c = mix(vec3(0.55, 0.0, 0.02), vec3(0.0), clamp(uNegro + uFatiga * 0.5, 0., 1.));
-          float a = clamp(vig * (uRojo * 1.1 + uFatiga * 0.6) + uRojo * 0.18 + uNegro * (0.55 + 0.45 * vig), 0., 0.97);
+          float a = clamp(vig * (uRojo * 1.0 + uFatiga * 0.6) + uRojo * 0.08 + uNegro * (0.55 + 0.45 * vig), 0., 0.97);
           gl_FragColor = vec4(c, a); }`,
     });
     this.vineta = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
@@ -617,6 +620,7 @@ class Boxeo {
 
   // ---------------- bucle ----------------
   actualizar(dt, t) {
+    if (this.congelado) { this._camaraPC(dt); return; }
     this.t = t;
     const cab = this._cabezaJugador(this.jug.cabeza);
     const camQ = this.ctx.camara.getWorldQuaternion(this._q);
@@ -763,6 +767,7 @@ class Boxeo {
       empezar() { if (j.estado === 'previo') j._empezarAsalto(); },
       quieto(si = true) { j.ia.contraataca = !si; },
       tiempo(seg) { j.reloj = seg; },
+      congelar(si = true) { j.congelado = si; },
       /** PC: cámara fija para inspeccionar (null para volver). vista([x,y,z],[x,y,z]) o vista('cara') */
       vista(pos, mira) {
         if (pos === 'cara' || pos === 'perfil' || pos === 'cuerpo') {
