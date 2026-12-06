@@ -182,3 +182,21 @@ export function masCercana(muestras, x, z, desde = 0) {
   if (mejor) mejor.d = Math.sqrt(mejor.d);
   return mejor;
 }
+
+/**
+ * ¿La bola (centro p) ha quedado fuera de la calle? Mira la muestra más cercana de la línea central:
+ * fuera de banda a banda, antes de la salida, pasada la copa o muy por debajo de la calle.
+ * Sirve para el juego (penalizar y devolver) y para el comprobador.
+ */
+export function fueraDelRecorrido(muestras, p, holgura = 0.012) {
+  const c = masCercana(muestras, p.x, p.z);
+  if (!c) return false;
+  const m = c.m, dx = p.x - m.p.x, dz = p.z - m.p.z;
+  const lat = dx * m.L.x + dz * m.L.z, lon = dx * m.T.x + dz * m.T.z;
+  if (lat > m.fl + holgura || lat < -m.fr - holgura) return true;
+  let primera = 0; while (primera < muestras.length && muestras[primera].bucle) primera++;
+  let ultima = muestras.length - 1; while (ultima > 0 && muestras[ultima].bucle) ultima--;
+  if (c.i === primera && lon < -holgura) return true;
+  if (c.i === ultima && lon > holgura) return true;
+  return p.y < m.p.y - 0.08;
+}

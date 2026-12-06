@@ -13,7 +13,7 @@ import { construirParque } from './parque.js';
 import { Palo, barrido, CABEZA } from './palo.js';
 import { prepararSonidos, sonidoBanda } from './sonidos.js';
 import { pintarMarcador, pintarTarjeta, NOMBRES_RESULTADO } from './ui.js';
-import { masCercana } from './trazado.js';
+import { masCercana, fueraDelRecorrido } from './trazado.js';
 import { comprobarRecorrido } from './comprobador.js';
 
 const OPCIONES = [
@@ -338,6 +338,7 @@ class Minigolf {
         if (this.bola.zona === 'agua') { this.penalizar('¡Al agua! +1', 'mg_agua', Bw); break; }
         if (B.y < this.C.yMin - 0.3) { this.penalizar('Fuera del recorrido: +1', 'mg_fallo', Bw); break; }
         if (this.bola.quieta > 0.35 || this.tRodando > 25) {
+          if (fueraDelRecorrido(this.C.muestras, B)) { this.penalizar('Fuera del recorrido: +1', 'mg_fallo', Bw); break; }
           this.estado = 'apuntando'; this.ultimoReposo.copy(B);
           this.bola.colocar(B); this.f.colocar(this.bola.cuerpo, B);
           if (this.golpesHoyo >= this.H.def.par + 6) { this.ctx.avisar('Máximo de golpes', 2); this.terminarHoyo(); break; }

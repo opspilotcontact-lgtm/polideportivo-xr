@@ -32,10 +32,10 @@ export function crearObstaculo(id, marco, dims, dif, M, azar) {
     est(new THREE.BoxGeometry(0.09 * e, 0.012 * e, 0.012), 'madera', mat4(0, Hh * 0.72 - 0.04 * e, -Dh / 2 - 0.004));
     // aspas
     const yh = Hh * 0.56, Lb = yh - 0.004, grosor = Math.max(0.008, 0.012 * e);
-    // ancho de lama: tapa la boca cuando baja, pero entre dos lamas siempre queda un hueco de ~2,5 bolas
-    // a la altura de la bola (arco a radio yh - R_BOLA entre lamas a 90°)
-    const huecoMin = 0.107, bwMax = (yh - 0.0215) * Math.PI / 2 - huecoMin;
-    const bw = Math.min(Math.max(wo * 1.2, 0.11 * e), Math.max(wo * 1.02, bwMax));
+    // ancho de lama: entre dos lamas siempre queda hueco de sobra a la altura de la bola
+    // (como mucho la mitad del arco: la boca queda abierta ~la mitad del tiempo, como en un molino real)
+    const arco = (yh - 0.0215) * Math.PI / 2;
+    const bw = Math.min(Math.max(wo * 1.2, 0.11 * e), arco * 0.5, arco - 0.107);
     const zA = -Dh / 2 - grosor / 2 - 0.012 * e;
     const partes = [], colisores = [];
     for (let k = 0; k < 4; k++) {
@@ -47,7 +47,7 @@ export function crearObstaculo(id, marco, dims, dif, M, azar) {
       colisores.push({ tipo: 'caja', pos: [-sa * Lb * 0.55, -ca * Lb * 0.55, 0], q: [qa.x, qa.y, qa.z, qa.w], medio: [bw / 2, Lb * 0.41, grosor / 2 + 0.002] });
     }
     partes.push({ geom: new THREE.CylinderGeometry(0.025 * e, 0.025 * e, 0.04 * e, 16).rotateX(Math.PI / 2), mat: 'metal', m: mat4(0, 0, 0.01 * e) });
-    const w0 = (0.85 + 0.45 * dif) * (azar.prob(0.5) ? 1 : -1), fase = azar.r() * 6.28;
+    const w0 = (0.6 + 0.35 * dif) * (azar.prob(0.5) ? 1 : -1), fase = azar.r() * 6.28;
     const ancla = new THREE.Vector3(0, yh, zA);
     o.moviles.push(movil(marco, ancla, partes, colisores, (tt, q) => q.setFromAxisAngle(EJE_Z, fase + w0 * tt)));
   }

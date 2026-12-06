@@ -4,20 +4,20 @@
 // golpe que más avanza por el recorrido. Si mete la bola, el hoyo es completable; da también los golpes.
 import * as THREE from 'three';
 import { mundoAparte } from './mundo.js';
-import { masCercana } from './trazado.js';
+import { masCercana, fueraDelRecorrido } from './trazado.js';
 import { R_BOLA, R_COPA } from './construir.js';
 
 const H = 1 / 120;
 let ultimaPausa = 0;
 export const estadisticas = { pasos: 0, ms: 0 };
 
-export async function comprobarRecorrido(R, rec, obtener, { maxGolpes = 10, hoyos = null, log = true } = {}) {
+export async function comprobarRecorrido(R, rec, obtener, { maxGolpes = 10, maxMs = 45000, hoyos = null, log = true } = {}) {
   const res = [];
   const lista = hoyos || rec.hoyos.map((_, k) => k);
   for (const k of lista) {
     const C = obtener(k);
     const t0 = performance.now();
-    const r = await comprobarHoyo(R, C, rec.hoyos[k], { maxGolpes });
+    const r = await comprobarHoyo(R, C, rec.hoyos[k], { maxGolpes, maxMs });
     r.hoyo = k + 1; r.par = rec.hoyos[k].def.par; r.ms = Math.round(performance.now() - t0);
     r.rasgos = rec.hoyos[k].def.rasgos.map(x => x.id).join(',');
     res.push(r);
@@ -46,9 +46,9 @@ export async function comprobarHoyo(R, C, hoyo, { maxGolpes = 10, maxMs = 45000 
       if (Math.hypot(p.x - copa.x, p.z - copa.z) < R_COPA - 0.002 && p.y < copa.y - R_BOLA * 0.5) return { r: 'hoyo', p, t };
       if (bola.zona === 'agua') return { r: 'agua', p, t };
       if (p.y < C.yMin - 0.3) return { r: 'fuera', p, t };
-      if (bola.quieta > 0.35) return { r: 'quieta', p, t };
+      if (bola.quieta > 0.35) return { r: fueraDelRecorrido(C.muestras, p) ? 'fuera' : 'quieta', p, t };
     }
-    return { r: 'quieta', p, t };
+    return { r: fueraDelRecorrido(C.muestras, p) ? 'fuera' : 'quieta', p, t };
   }
 
   let pos = C.salida.clone(), tReloj = 0, golpes = 0, ok = false;
@@ -75,7 +75,7 @@ export async function comprobarHoyo(R, C, hoyo, { maxGolpes = 10, maxMs = 45000 
       for (const off of meta === metas[0] ? [0, -0.1, 0.1] : [0]) {
         const d = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), off);
         const dCopa = Math.hypot(pos.x - copa.x, pos.z - copa.z);
-        const vs = meta === metas[0] && dCopa < 1.2 ? [0.22, 0.32, 0.45, 0.6, ...vels] : vels;
+        const vs = meta === metas[0] && dCopa < 1.5 ? [0.22, 0.32, 0.45, 0.6, 0.8, 1.0, 1.2, 1.5, 1.9, 2.6, 3.4] : vels;
         for (const v of vs) {
           const r = simular(pos, d.clone().multiplyScalar(v), tReloj);
           let pts;
@@ -90,7 +90,7 @@ export async function comprobarHoyo(R, C, hoyo, { maxGolpes = 10, maxMs = 45000 
       if (mejor?.r === 'hoyo') break;
       if (performance.now() - ultimaPausa > 1500) { await new Promise(res => setTimeout(res, 0)); ultimaPausa = performance.now(); }
     }
-    traza.push({ golpe: golpes, resultado: mejor?.r, v: mejor?.v, s: mejor ? +progreso(mejor.p).toFixed(2) : null });
+    traza.push({ golpe: golpes, resultado: mejor?.r, v: mejor?.v, s: mejor ? +progreso(mejor.p).toFixed(2) : null, p: mejor ? mejor.p.toArray().map(x => +x.toFixed(3)) : null });
     if (!mejor || mejor.pts <= -1e9) { golpes++; continue; }
     if (mejor.r === 'hoyo') { ok = true; break; }
     pos = mejor.p.clone(); tReloj = mejor.t;

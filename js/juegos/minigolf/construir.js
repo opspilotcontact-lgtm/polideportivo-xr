@@ -127,7 +127,7 @@ export function construirHoyo({ hoyo, traz, rej, dims, M, numero, modo, azar }) 
   // ---------- green con hoyo ----------
   const cp = traz.copa;
   const R0 = Math.max(R_COPA * 1.6, Math.min(cp.fl, cp.fr, cp.atras) * 0.92);
-  const amp = hoyo.verde === 'cuenco' ? -Math.max(0.008, 0.016 * dims.e) : hoyo.verde === 'volcan' ? Math.max(0.014, 0.03 * dims.e) : 0;
+  const amp = hoyo.verde === 'cuenco' ? -Math.max(0.008, 0.016 * dims.e) : hoyo.verde === 'volcan' ? Math.max(0.012, 0.022 * dims.e) : 0;
   const hVerde = r => amp * (1 - suaveEntre(R_COPA * (amp > 0 ? 1.15 : 1), R0, r));
   {
     const angs = [];
