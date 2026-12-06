@@ -26,8 +26,8 @@ function perfilSuave(pasos = 3) {
 let geoBolo = null, perfilBolo = null;
 export function geometriaBolo() {
   if (geoBolo) return geoBolo;
-  perfilBolo = perfilSuave(3);
-  geoBolo = new THREE.LatheGeometry(perfilBolo.map(([r, y]) => new THREE.Vector2(r, y)), 28);
+  perfilBolo = perfilSuave(2);
+  geoBolo = new THREE.LatheGeometry(perfilBolo.map(([r, y]) => new THREE.Vector2(r, y)), 22);
   geoBolo.userData.compartida = true;
   return geoBolo;
 }

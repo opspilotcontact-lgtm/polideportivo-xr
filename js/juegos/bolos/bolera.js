@@ -261,7 +261,7 @@ export function construirBolera(ctx, opts) {
   // ---- sala (RV) o sala tras el portal (RM, recortada por el plano del portal) ----
   const sala = new THREE.Group(); sala.name = 'sala'; grupo.add(sala);
   const recortes = [];
-  if (!corta) construirSala(ctx, sala, { L, finCubierta, rv, mats, neones, pista, cubierta, canaletas, marcas, kick, maquina, retorno, dMin: rv ? -9 : portal });
+  if (!corta) construirSala(ctx, sala, { L, finCubierta, rv, mats, neones, pista, cubierta, canaletas, marcas, kick, maquina, retorno, dMin: rv ? -9 : portal + 0.06 });
   if (!rv && !corta) {
     // portal: plano con agujero que solo escribe profundidad (oculta la sala salvo por la abertura)
     const ancho = 2 * M.borde + 0.5, alto = 2.3;

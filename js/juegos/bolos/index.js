@@ -189,7 +189,7 @@ export default {
       tabla.mesh.material.depthTest = true;
       if (ctx.modo === 'ar') {
         if (portal) { tabla.mesh.position.set(0, 2.62, -(portal - 0.06)); tabla.mesh.scale.setScalar(Math.max(1, portal / 3)); }
-        else tabla.mesh.position.set(0, 1.8, -Math.min(2.6, L * 0.45));
+        else { tabla.mesh.position.set(-(M.borde + 0.75), 1.35, -Math.min(1.6, L * 0.4)); tabla.mesh.rotation.y = 0.45; tabla.mesh.scale.setScalar(0.8); }
       } else tabla.mesh.position.set(0, 2.45, -2.44);
       extra.add(tabla.mesh);
 
