@@ -277,5 +277,6 @@ export class Rival {
   destruir() {
     try { this.f.mundo.removeRigidBody(this.cuerpo); } catch { /* ya */ }
     this.raiz.removeFromParent();
+    this.ctx.entorno.liberar(this.raiz);   // si no, sus geometrías se acumulan al cambiar de juego
   }
 }

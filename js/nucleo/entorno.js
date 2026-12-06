@@ -146,6 +146,7 @@ export function normalDesdeAltura(alt, w, h, fuerza = 2, opciones = {}) {
 /** Libera geometrías, materiales y texturas de un árbol de objetos. */
 export function liberar(obj) {
   obj.traverse(o => {
+    if (o.shadow?.map) { o.shadow.map.dispose(); o.shadow.map = null; }   // el mapa de sombras es un render target propio
     o.geometry?.dispose?.();
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     for (const m of mats) {
