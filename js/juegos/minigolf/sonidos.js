@@ -14,6 +14,8 @@ export function prepararSonidos(audio) {
   audio.buffer('mg_suelo', 0.18, golpe({ frecs: [[210, 1], [470, 0.35]], caida: 40, ruido: 0.25, caidaRuido: 150 }));
   // rodar sobre césped artificial: ruido grave con un leve batido de las fibras (bucle de 1 s)
   audio.buffer('mg_rodar', 1.0, ruidoFiltrado({ corte: 0.07, volumen: 0.55, mod: t => 0.8 + 0.2 * Math.sin(PI2 * 9 * t) }));
+  // roce de la cabeza del putter sobre el césped: siseo más agudo y granulado que el de la bola (bucle de 1 s)
+  audio.buffer('mg_roce', 1.0, ruidoFiltrado({ corte: 0.32, volumen: 0.3, mod: t => 0.65 + 0.35 * Math.abs(Math.sin(PI2 * 23 * t)) * (0.8 + 0.2 * Math.sin(PI2 * 3 * t)) }));
   // caída en la copa: traqueteo de plástico y golpe hueco
   audio.buffer('mg_hoyo', 0.75, t => {
     const golpes = [[0, 1, 2250], [0.06, 0.65, 2600], [0.1, 0.5, 2050], [0.13, 0.32, 2480], [0.15, 0.2, 2300], [0.165, 0.12, 2400]];
