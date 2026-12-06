@@ -196,6 +196,7 @@ function descargarJuego() {
   audio.pararTodo();
   entrada.verMandos(true);
   escena.environment = ENV; escena.fog = null; renderer.toneMappingExposure = 1;
+  escena.environmentIntensity = 1; escena.backgroundIntensity = 1; renderer.localClippingEnabled = false; renderer.clippingPlanes = [];
 }
 function isDescendiente(o, raiz) { for (let x = o; x; x = x.parent) if (x === raiz) return true; return false; }
 function volverAlMenu() {
