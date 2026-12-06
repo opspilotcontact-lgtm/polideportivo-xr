@@ -37,6 +37,23 @@ const Q = () => new THREE.Quaternion();
 const VEL_MAQUINA = { facil: 4.6, normal: 6.2, dificil: 7.8, pro: 9.5 };
 const Z_PC = F.MESA.mz + 0.13;           // plano de la pala con el ratón
 
+// Agarre por defecto (mano DERECHA; la izquierda se espeja). Marco de la pala: +Y hacia la hoja, +Z cara de derecho.
+// Ejes del grip (WebXR, mano derecha): −Z = mango hacia el pulgar, palma = −X (dorso +X), y para que la terna sea
+// directa los nudillos/dedos apuntan a −Y (el contrato dice +Y; con −Z pulgar y −X palma solo puede ser −Y).
+// La hoja sale del antebrazo inclinada hacia el pulgar (β) más la inclinación hacia delante del mango del mando (α).
+export const AGARRE_CLASICO = { beta: 35, alfa: 15, mango: 0.105 };
+export const AGARRE_LAPIZ = { beta: 65, alfa: 15, mango: 0.095 };
+export function agarrePorDefecto(lapiz) {
+  const { beta, alfa, mango } = lapiz ? AGARRE_LAPIZ : AGARRE_CLASICO, d = (beta + alfa) * Math.PI / 180;
+  const cy = new THREE.Vector3(0, -Math.cos(d), -Math.sin(d));   // hacia la hoja
+  const cz = new THREE.Vector3(-1, 0, 0);                         // cara de derecho = lado de la palma
+  const cx = new THREE.Vector3().crossVectors(cy, cz);
+  const e = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(cx, cy, cz), 'YXZ');
+  const g = r => Math.round(r * 57.29578 * 10) / 10;
+  // el origen del grip cae en el mango, a «mango» m del centro de la hoja
+  return { rot: [g(e.x), g(e.y), g(e.z)], pos: [0, 0, 0].map((_, i) => Math.round(cy.getComponent(i) * mango * 1e4) / 1e4) };
+}
+
 class PingPong {
   constructor(ctx) {
     this.ctx = ctx; this.o = { ...ctx.opciones };
@@ -45,7 +62,7 @@ class PingPong {
     // pala del jugador: poses en el marco de la mesa (anterior y actual)
     this.P0 = V(); this.Q0 = Q(); this.P1 = V(); this.Q1 = Q(); this.hayPose = false;
     this.montajeP = V(); this.montajeQ = Q();
-    const d = ctx.datos(); this.angulo = typeof d.angulo === 'number' ? d.angulo : 0;
+    const d = ctx.datos();
     this.vPC = V(); this.empuje = 0; this.tEmpuje = -1;
     this.cooldown = 0;
     this.bolas = [];
@@ -166,20 +183,22 @@ class PingPong {
   quitarBola(b) { b.malla.removeFromParent(); b.malla.geometry.dispose(); b.malla.material.dispose(); b.activa = false; }
 
   // ---------- pala del jugador ----------
+  /** Agarre (calibrable desde la pausa) del estilo elegido; se crea una sola vez por estilo. */
+  agarreActual() {
+    const lapiz = this.o.agarre.startsWith('lapiz'), id = lapiz ? 'pala-lapiz' : 'pala-clasico';
+    this.agarres = this.agarres || {};
+    if (!this.agarres[id]) {
+      const ag = this.agarres[id] = this.ctx.agarre(id, agarrePorDefecto(lapiz), lapiz ? 'Pala (lápiz)' : 'Pala (clásico)');
+      ag.alCambiar(() => { if (this.agarres[this.idAgarre()] === ag) this.calcularMontaje(); });
+    }
+    return this.agarres[id];
+  }
+  idAgarre() { return this.o.agarre.startsWith('lapiz') ? 'pala-lapiz' : 'pala-clasico'; }
+  /** Pose pala respecto al grip (de ag.matriz) → montajeP/Q, usados por poseJugador y el barrido de golpe. */
   calcularMontaje() {
-    // Pose de agarre de WebXR: origen en la palma, −Z a lo largo del puño, +Y hacia arriba del mando,
-    // X perpendicular a la palma. Marco canónico de la pala: +Y hacia la hoja, +Z cara de derecho.
-    const lapiz = this.o.agarre.startsWith('lapiz'), zurdo = this.o.agarre.endsWith('-i');
-    const b = (lapiz ? 1.25 : 0.62) + this.angulo;      // cuánto baja la hoja respecto al eje del puño
-    const cy = new THREE.Vector3(0, -Math.sin(b), -Math.cos(b));        // hacia la hoja
-    let cz;
-    if (lapiz) cz = new THREE.Vector3(0, Math.cos(b), -Math.sin(b));    // cara hacia delante
-    else cz = new THREE.Vector3(zurdo ? 1 : -1, 0, 0);                  // cara de derecho = lado de la palma
-    const cx = new THREE.Vector3().crossVectors(cy, cz);
-    this.montajeQ.setFromRotationMatrix(new THREE.Matrix4().makeBasis(cx, cy, cz));
-    // el centro de la hoja queda ~12 cm por delante de la palma (el mango en la mano)
-    this.montajeP.copy(cy).multiplyScalar(lapiz ? 0.1 : 0.125);
-    if (lapiz) this.montajeP.addScaledVector(cz, -0.015);
+    if (this.pc) return;
+    const lado = this.manoPala.lado;
+    this._m.copy(this.agarreActual().matriz(lado)).decompose(this.montajeP, this.montajeQ, new THREE.Vector3());
   }
 
   /** Pose de la pala en el marco de la mesa (P1, Q1); guarda la anterior en P0, Q0. */
@@ -215,14 +234,6 @@ class PingPong {
       const pw = this._a.copy(this.montajeP).applyQuaternion(m.quat).add(m.pos);
       this.P1.copy(pw).applyMatrix4(inv);
       this.Q1.copy(qInv).multiply(this._q.copy(m.quat).multiply(this.montajeQ));
-      // stick de la mano de la pala: ajustar el ángulo (se guarda)
-      const sy = m.stick.y;
-      if (Math.abs(sy) > 0.5) {
-        this.angulo = F.clamp(this.angulo + sy * dt * 0.6, -0.9, 0.9); this.calcularMontaje(); this._anguloCambiado = true;
-      } else if (this._anguloCambiado) {
-        this._anguloCambiado = false; this.ctx.guardarDatos({ ...this.ctx.datos(), angulo: this.angulo });
-        this.ctx.avisar(`Ángulo de la pala: ${Math.round(this.angulo * 57.3)}°`, 1.2);
-      }
     }
     if (!this.hayPose) { this.P0.copy(this.P1); this.Q0.copy(this.Q1); this.hayPose = true; }
     this.pala.position.copy(this.P1); this.pala.quaternion.copy(this.Q1);
@@ -392,7 +403,8 @@ class PingPong {
   posMano() {
     if (this.pc) return new THREE.Vector3(-0.12, F.TY + 0.12, F.MESA.mz + 0.06);
     const m = this.manoLibre;
-    const w = this._c.copy(m.pos).add(new THREE.Vector3(0, 0.045, 0));
+    // sobre la palma abierta: −X del grip en la mano derecha, +X en la izquierda (gripSpace), algo hacia los dedos
+    const w = this._c.set(m.lado === 'izq' ? 0.05 : -0.05, -0.02, 0).applyQuaternion(m.quat).add(m.pos);
     return w.applyMatrix4(this._m.copy(this.mesa.matrixWorld).invert());
   }
   lanzarSaque(v) {
@@ -630,7 +642,6 @@ class PingPong {
       acciones: () => [
         { texto: 'Nueva partida', fn: () => { if (!self.partido) self.o.modo = 'partido1'; self.empezar(); } },
         { texto: self.partido ? 'Peloteo' : 'Partido', fn: () => { self.o.modo = self.partido ? 'peloteo' : 'partido1'; self.empezar(); } },
-        ...(self.pc ? [] : [{ texto: 'Ángulo de pala 0°', fn: () => { self.angulo = 0; self.calcularMontaje(); self.ctx.guardarDatos({ ...self.ctx.datos(), angulo: 0 }); } }]),
       ],
       recolocar: () => self.recolocar(),
     };
