@@ -84,9 +84,10 @@ export function crearRing({ centro = new THREE.Vector3(0, 0, -0.9), sombra }) {
       }
     }
   }
-  // público: cuerpo + cabeza fusionados; balanceo en el shader
-  const cuerpoG = new THREE.CapsuleGeometry(0.2, 0.45, 4, 8).translate(0, 0.42, 0);
-  const cabezaG = new THREE.SphereGeometry(0.11, 10, 8).translate(0, 0.95, 0);
+  // público: cuerpo + cabeza fusionados; balanceo en el shader. Pocos polígonos: está en penumbra y es
+  // la mayor parte de los triángulos de la escena (Quest 3S)
+  const cuerpoG = new THREE.CapsuleGeometry(0.2, 0.45, 2, 6).translate(0, 0.42, 0);
+  const cabezaG = new THREE.SphereGeometry(0.11, 7, 5).translate(0, 0.95, 0);
   const geo = fusionar([cuerpoG, cabezaG]);
   const matPub = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, envMapIntensity: 0.15 });
   const uTiempo = { value: 0 }, uAnimo = { value: 0.2 };

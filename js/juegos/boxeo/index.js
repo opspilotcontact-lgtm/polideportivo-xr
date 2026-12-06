@@ -41,7 +41,11 @@ export default {
     { id: 'formato', nombre: 'Asaltos', tipo: 'opcion', opciones: [{ v: '3x60', n: '3 × 1 min' }, { v: '3x120', n: '3 × 2 min' }, { v: '3x180', n: '3 × 3 min' }, { v: '6x180', n: '6 × 3 min' }], def: '3x120' },
     { id: 'sangre', nombre: 'Sangre', tipo: 'opcion', opciones: [{ v: 'no', n: 'No' }, { v: 'moderado', n: 'Moderada' }, { v: 'intenso', n: 'Intensa' }], def: 'moderado' },
   ],
-  async crear(ctx) { const j = new Boxeo(ctx); await j.iniciar(); return j; },
+  async crear(ctx) {
+    // migración: la v1 guardaba la sangre como sí/no; quien la tenía desactivada sigue sin sangre
+    try { if (JSON.parse(localStorage.getItem('poli.boxeo'))?.sangre === false) { ctx.opciones.sangre = 'no'; ctx.guardarOpciones({ sangre: 'no' }); } } catch { /* sin datos */ }
+    const j = new Boxeo(ctx); await j.iniciar(); return j;
+  },
 };
 
 /** Nivel de gore: 0 sin sangre · 1 moderado · 1.8 intenso (acepta el antiguo sí/no). */
