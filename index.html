@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Polideportivo</title>
+<style>
+  :root { --tinta: #eef1f6; --suave: #9aa3b5; --linea: rgba(255,255,255,.12); --acento: #ffb020;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--tinta); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #06070a; }
+  #lienzo { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #portada { position: fixed; inset: 0; display: grid; place-items: center; background: #06070a; z-index: 5; }
+  #portada > div { max-width: 560px; padding: 32px; }
+  h1 { font-size: 56px; letter-spacing: -.02em; margin: 0 0 8px; }
+  p { color: var(--suave); line-height: 1.5; margin: 0 0 22px; }
+  p b { color: var(--tinta); }
+  p.nota { font-size: 14px; margin-top: -10px; }
+  ul { color: var(--suave); padding-left: 18px; margin: 0 0 24px; line-height: 1.6; }
+  button { font: inherit; font-weight: 600; color: #0b0b10; background: var(--tinta); border: 0; padding: 12px 18px; margin: 0 8px 8px 0; cursor: pointer; }
+  button.sec { background: transparent; color: var(--tinta); border: 1px solid var(--linea); }
+  button:disabled { opacity: .35; cursor: default; }
+  #estado { position: fixed; left: 14px; top: 14px; padding: 8px 12px; background: rgba(8,8,14,.7); border: 1px solid var(--linea); font-size: 13px; z-index: 3; }
+  #teclas { position: fixed; left: 14px; bottom: 14px; padding: 8px 12px; background: rgba(8,8,14,.7); border: 1px solid var(--linea); font-size: 13px; color: var(--suave); z-index: 3; }
+  #teclas b { color: var(--tinta); }
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","@dimforge/rapier3d-compat":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.19.3/rapier.mjs","iwer":"https://cdn.jsdelivr.net/npm/iwer@2.8.0/build/iwer.module.min.js","@iwer/devui":"https://cdn.jsdelivr.net/npm/@iwer/devui@2.8.0/build/iwer-devui.module.min.js","@iwer/sem":"https://cdn.jsdelivr.net/npm/@iwer/sem@2.8.0/build/es-min/index.min.js"}}</script>
+</head>
+<body>
+<canvas id="lienzo"></canvas>
+<div id="estado">Polideportivo</div>
+<section id="portada">
+  <div>
+    <h1>Polideportivo</h1>
+    <p>Cinco deportes con física de verdad, en <b>realidad mixta</b> (en tu salón) o <b>virtual</b> (en su pista). Cambias de juego desde el menú sin salir.</p>
+    <ul>
+      <li>Ping pong · Bolos · Boxeo · Baloncesto · Minigolf</li>
+      <li>Menú en cualquier momento: botón <b>Y</b> del mando izquierdo (Esc en el PC)</li>
+    </ul>
+    <p class="nota" id="nota">Para jugar con las gafas, abre esta página en el navegador de las Quest.</p>
+    <p class="nota" id="version">versión dev</p>
+    <button id="btnRM" disabled>Realidad mixta</button>
+    <button id="btnVR" class="sec" disabled>Realidad virtual</button>
+    <button id="btnPC" class="sec">Probar en el PC</button>
+  </div>
+</section>
+<div id="teclas" hidden>Ratón = mano derecha (clic = gatillo, botón dcho. = agarre, rueda = distancia) · <b>Espacio</b> A · <b>Q/E</b> gatillo/agarre izq. · <b>WASD</b> stick izq. · <b>flechas</b> stick dcho. · <b>Esc</b> menú</div>
+<script type="module">if (new URLSearchParams(location.search).has('emular')) await import('./js/emulador.js').catch(e => console.error('Emulador WebXR no disponible', e)); await import('./js/app.js');</script>
+</body>
+</html>
