@@ -31,7 +31,11 @@ export function crearObstaculo(id, marco, dims, dif, M, azar) {
     est(new THREE.BoxGeometry(0.07 * e, 0.07 * e, 0.01), 'oscuro', mat4(0, Hh * 0.72, -Dh / 2 - 0.001));
     est(new THREE.BoxGeometry(0.09 * e, 0.012 * e, 0.012), 'madera', mat4(0, Hh * 0.72 - 0.04 * e, -Dh / 2 - 0.004));
     // aspas
-    const yh = Hh * 0.56, Lb = yh - 0.004, bw = Math.max(wo * 1.35, 0.11 * e), grosor = Math.max(0.008, 0.012 * e);
+    const yh = Hh * 0.56, Lb = yh - 0.004, grosor = Math.max(0.008, 0.012 * e);
+    // ancho de lama: tapa la boca cuando baja, pero entre dos lamas siempre queda un hueco de ~2,5 bolas
+    // a la altura de la bola (arco a radio yh - R_BOLA entre lamas a 90°)
+    const huecoMin = 0.107, bwMax = (yh - 0.0215) * Math.PI / 2 - huecoMin;
+    const bw = Math.min(Math.max(wo * 1.2, 0.11 * e), Math.max(wo * 1.02, bwMax));
     const zA = -Dh / 2 - grosor / 2 - 0.012 * e;
     const partes = [], colisores = [];
     for (let k = 0; k < 4; k++) {

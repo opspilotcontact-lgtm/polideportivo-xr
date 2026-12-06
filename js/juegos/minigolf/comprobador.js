@@ -62,6 +62,13 @@ export async function comprobarHoyo(R, C, hoyo, { maxGolpes = 10, maxMs = 45000 
       const m = ms.find(x => x.s >= s0 + ds * hoyo.rej.c);
       if (m) metas.push(m.p.clone());
     }
+    // además: a lo largo de la tangente local (y algo hacia el centro), útil pegado a una banda
+    const cerca = masCercana(ms, pos.x, pos.z);
+    if (cerca?.m) {
+      const Tm = cerca.m.T, haciaC = cerca.m.p.clone().sub(pos); haciaC.y = 0;
+      metas.push(pos.clone().addScaledVector(Tm, 1));
+      if (haciaC.length() > 0.02) metas.push(pos.clone().addScaledVector(Tm, 1).addScaledVector(haciaC.normalize(), 0.25));
+    }
     let mejor = null;
     for (const meta of metas) {
       const dir = meta.clone().sub(pos); dir.y = 0; if (dir.lengthSq() < 1e-6) continue; dir.normalize();
