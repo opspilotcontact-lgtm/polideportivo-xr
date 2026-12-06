@@ -71,6 +71,41 @@ export function registrarSonidos(audio) {
       const fase = t / 1.2, env = fase < 0.42 ? Math.sin(Math.PI * fase / 0.42) * 0.55 : Math.sin(Math.PI * (fase - 0.42) / 0.58) * 1.0;
       return (bp(ruido()) * 1.1 + bp2(ruido()) * 0.8) * env ** 1.4;
     }); }
+  // voz de dolor: tren de pulsos glotales (f0 que cae, con temblor) por dos/tres formantes + aire.
+  // vocal: [F1, F2, F3]; dur; f0 inicial y final; aire (0..1); cierre: corte seco (gruñido) o cola (gemido)
+  const voz = (nombre, { dur, f0a, f0b, formantes, aire = 0.3, ataque = 0.01, caida = 6, ronco = 0 }) => {
+    const filtros = formantes.map(([f, q]) => bandaRuido(f, q, sr)), pb = bandaRuido(1800, 0.7, sr);
+    let fase = 0;
+    audio.buffer(nombre, dur, t => {
+      const x = t / dur, f0 = f0a + (f0b - f0a) * x + Math.sin(t * 31) * 3 + (Math.random() - 0.5) * 6 * (1 + ronco);
+      fase += f0 / sr; if (fase >= 1) fase -= 1;
+      let g = fase < 0.45 ? Math.sin(Math.PI * fase / 0.45) ** 2 : 0;
+      g = g - 0.28 + (Math.random() - 0.5) * ronco * 0.5;
+      let v = 0; filtros.forEach((f, i) => { v += f(g) * (i === 0 ? 1.6 : i === 1 ? 1.0 : 0.5); });
+      v += pb(ruido()) * aire * 1.2;
+      const env = Math.min(1, t / ataque) * Math.exp(-x * caida) * (1 - suaveFin(x));
+      return Math.tanh(v * env * 2.2);
+    });
+  };
+  const suaveFin = x => (x > 0.85 ? (x - 0.85) / 0.15 : 0);
+  // quejidos cortos al recibir en la cabeza («ugh», «agh», «mmh»)
+  voz('quejido0', { dur: 0.32, f0a: 150, f0b: 105, formantes: [[640, 4], [1150, 5], [2500, 6]], aire: 0.35, caida: 3.5 });
+  voz('quejido1', { dur: 0.28, f0a: 135, f0b: 95, formantes: [[520, 4], [1000, 5], [2400, 6]], aire: 0.45, caida: 4, ronco: 0.6 });
+  voz('quejido2', { dur: 0.4, f0a: 170, f0b: 110, formantes: [[750, 4], [1250, 5], [2600, 6]], aire: 0.3, caida: 3 });
+  voz('quejido3', { dur: 0.22, f0a: 120, f0b: 100, formantes: [[300, 5], [900, 5], [2300, 6]], aire: 0.25, caida: 5, ronco: 0.3 });   // «mmh» con dientes apretados
+  // gemido largo (hígado)
+  voz('gemido', { dur: 0.9, f0a: 125, f0b: 88, formantes: [[560, 4], [980, 5], [2400, 6]], aire: 0.55, ataque: 0.06, caida: 1.6, ronco: 0.8 });
+  // expiración forzada al cuerpo: «uff» (aire con poco tono)
+  for (let k = 0; k < 2; k++) {
+    const bp = bandaRuido(900 + k * 400, 0.9, sr), bp2 = bandaRuido(350, 1.5, sr);
+    audio.buffer('expira' + k, 0.38, t => (bp(ruido()) * 1.6 + bp2(ruido()) * 0.9 + Math.sin(2 * Math.PI * (95 - 20 * t) * t) * 0.25) * Math.min(1, t / 0.006) * Math.exp(-t * 9));
+  }
+  // golpe bloqueado: sordo, ahogado por el acolchado (sin chasquido)
+  { const lp = pasoBajo(0.08);
+    audio.buffer('bloqueoSordo', 0.22, t => Math.tanh((Math.sin(2 * Math.PI * (110 + 40 * Math.exp(-t * 40)) * t) * Math.exp(-t * 30) * 0.8 + lp(ruido()) * Math.exp(-t * 35) * 2.2) * Math.min(1, t / 0.0015))); }
+  // parada: palmada de cuero contra cuero
+  { const bp = bandaRuido(1300, 1.1, sr);
+    audio.buffer('parada', 0.12, t => Math.tanh(bp(ruido()) * 3 * Math.exp(-t * 55) * Math.min(1, t / 0.0005))); }
   // corte que salpica (húmedo)
   { const bp = bandaRuido(2400, 1.5, sr);
     audio.buffer('salpica', 0.15, t => bp(ruido()) * Math.exp(-t * 30) * 1.6 * (1 + 0.5 * Math.sin(t * 900))); }

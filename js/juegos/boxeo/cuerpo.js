@@ -194,12 +194,13 @@ export function crearRival(op) {
       mira: new THREE.Vector3(0, 1.6, 0),
       guante: { I: new THREE.Vector3(), D: new THREE.Vector3() }, polo: { I: new THREE.Vector3(), D: new THREE.Vector3() }, rodar: { I: 1.2, D: 1.2 },
       boca: 0, ojos: [1, 1], caida: 0, caidaDir: 1, flojo: 0,
+      suelo: poseSuelo(),   // postura de caída/levantada (ver POSES en ia.js); w = 0 de pie
     },
     // muelles de reacción (cabeza y pecho): ángulos (x cabeceo, y giro, z alabeo) y velocidades
     muelleCabeza: { a: new THREE.Vector3(), v: new THREE.Vector3() },
     muellePecho: { a: new THREE.Vector3(), v: new THREE.Vector3() },
     hinchazon: new Array(12).fill(0), hinchazonObj: new Array(12).fill(0),
-    parpadeo: 0, proxParpadeo: 2, gesto: 0,
+    parpadeo: 0, proxParpadeo: 2, gesto: 0, mueca: 0, dientes: 0, bocaDolor: 0,
     pasoLado: 'I', ultimoPaso: 0,
     cabezaMatriz: new THREE.Matrix4(), cabezaInvPrev: new THREE.Matrix4(), cabezaInv: new THREE.Matrix4(), cabezaVel: new THREE.Vector3(), _cabPrev: new THREE.Vector3(),
   };
@@ -227,7 +228,14 @@ function posturaPie(R, L, out) {
 }
 
 const _S = new THREE.Vector3(), _T = new THREE.Vector3(), _dir = new THREE.Vector3(), _polo = new THREE.Vector3(), _frente = new THREE.Vector3(), _m = new THREE.Matrix4();
-const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _e = new THREE.Euler();
+const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _e = new THREE.Euler(), _qb = new THREE.Quaternion();
+
+/** Postura de suelo neutra (de pie). Coordenadas en el espacio del rival (+Z hacia el jugador, +X su izquierda). */
+export function poseSuelo() {
+  return { w: 0, rx: 0, rz: 0, py: 0, pz: 0, cad: 0, cadRx: 0, incl: 0, tumb: 0, piesW: 0,
+    pieI: [0.12, 0.085, 0.17], pieD: [-0.12, 0.085, -0.15], poloI: [0.25, 0, 1], poloD: [-0.25, 0, 1], pieC: [0.13, 0.085, 0.1],
+    manosW: 0, manoI: [0.3, 0.6, 0.1], manoD: [-0.3, 0.6, 0.1], flojo: 0, mira: 0 };
+}
 
 function actualizarRival(R, dt, t) {
   const P = R.pose, cab = R.cab;
@@ -240,18 +248,19 @@ function actualizarRival(R, dt, t) {
   }
   // ---------- tronco ----------
   // tumbado en la lona: el tronco se estira (sin inclinarse) y la cabeza cae hacia un lado
-  const tum = suave(0.3, 0.95, P.caida);
+  const S = P.suelo;
+  const tum = suave(0.3, 0.95, S.tumb);
   if (tum > 0) { P.inclinar *= 1 - tum; P.lateral *= 1 - tum; P.giro *= 1 - tum; P.agachar *= 1 - tum; }
   const agachar = P.agachar;
-  R.cadera.position.set(P.desplaza.x, Y_CADERA - 0.13 * agachar + P.rebote + P.desplaza.y, P.desplaza.z);
-  R.cadera.rotation.set(0.1 * agachar, P.giro * 0.35, P.lateral * 0.3);
+  R.cadera.position.set(P.desplaza.x, Y_CADERA - 0.13 * agachar + P.rebote + P.desplaza.y - S.cad, P.desplaza.z);
+  R.cadera.rotation.set(0.1 * agachar + S.cadRx, P.giro * 0.35, P.lateral * 0.3);
   R.columna.rotation.set(P.inclinar * 0.45 + 0.08 * agachar + R.muellePecho.a.x * 0.4, P.giro * 0.3 + R.muellePecho.a.y * 0.4, P.lateral * 0.35 + R.muellePecho.a.z * 0.4);
   // respiración: el pecho se eleva y gira algo
   const resp = Math.sin(t * (2.2 + 2.4 * (P.cansancio || 0)));
   R.pecho.rotation.set(P.inclinar * 0.55 + R.muellePecho.a.x * 0.6 - 0.02 * resp * (0.4 + (P.cansancio || 0)), P.giro * 0.35 + R.muellePecho.a.y * 0.6, P.lateral * 0.35 + R.muellePecho.a.z * 0.6);
   R.pecho.scale.set(1 + 0.012 * resp, 1, 1 + 0.02 * resp * (0.5 + (P.cansancio || 0)));
-  R.caida.rotation.set(-P.caida * P.caidaDir * 1.45, 0, P.caidaLado || 0);
-  R.caida.position.set(0, 0.11 * suave(0.5, 1, P.caida), 0);
+  R.caida.rotation.set(S.rx, 0, S.rz);
+  R.caida.position.set(0, S.py, S.pz);
   R.base.updateMatrixWorld(true);
   // cabeza: mirar al objetivo + muelle
   R.cuello.rotation.set(0, 0, 0); R.nuca.rotation.set(0, 0, 0);
@@ -291,12 +300,16 @@ function actualizarRival(R, dt, t) {
     g.position.copy(b.F).addScaledVector(b.dirF, 0.055);
   }
   // ---------- piernas (IK + pasos) ----------
-  const tumbado = P.caida > 0.05;
+  const tumbado = S.tumb > 0.5, fijos = S.piesW > 0.01;
   for (const L of ['I', 'D']) {
     const p = R.piernas[L];
     posturaPie(R, L, _w);
     if (tumbado) { p.pie.copy(_w); p.fase = 1; }
-    else {
+    else if (fijos) {
+      // pies colocados por la postura de suelo (de rodillas, sentado…): mezcla con el apoyo normal
+      _v.fromArray(L === 'I' ? S.pieI : S.pieD).applyMatrix4(R.base.matrixWorld); _v.y -= Y_TOBILLO;
+      p.pie.lerpVectors(_w, _v, Math.min(1, S.piesW)); p.fase = 1; p.desde.copy(p.pie); p.hacia.copy(p.pie);
+    } else {
       if (p.fase >= 1) {
         const otro = R.piernas[L === 'I' ? 'D' : 'I'];
         const lejos = p.pie.distanceTo(_w), giro = Math.abs(angDif(p.yaw, R.base.rotation.y));
@@ -314,17 +327,28 @@ function actualizarRival(R, dt, t) {
     }
     R.caderaA[L].getWorldPosition(_S);
     _T.copy(p.pie); _T.y += Y_TOBILLO;
-    if (tumbado) { _T.copy(_w); _T.y += Y_TOBILLO; _v.set(L === 'I' ? 0.13 : -0.13, Y_TOBILLO, 0.1); _T.copy(_v.applyMatrix4(R.caida.matrixWorld)); }
+    if (tumbado) { _v.set(p.s * S.pieC[0], S.pieC[1], S.pieC[2]); _T.copy(_v.applyMatrix4(R.caida.matrixWorld)); }
     // rodilla: hacia delante y algo hacia fuera
     _polo.set(p.s * 0.25, 0, 1).applyAxisAngle(ARRIBA, R.base.rotation.y);
-    if (tumbado) _polo.set(0, 1, 0.3).applyQuaternion(R.caida.getWorldQuaternion(_q));
+    if (fijos && !tumbado) { _v.fromArray(L === 'I' ? S.poloI : S.poloD).applyQuaternion(R.base.quaternion); _polo.lerp(_v, Math.min(1, S.piesW)).normalize(); }
+    if (tumbado) _polo.set(0, 1, 0.3 + S.pieC[2] * 2).applyQuaternion(R.caida.getWorldQuaternion(_q));
     ik2(_S, _T, L_MUSLO, L_PIERNA, _polo, p.E, p.F);
     orientarHueso(p.muslo, _S, p.E, _polo);
     orientarHueso(p.pierna, p.E, p.F, _frente.copy(_polo).negate());
     // muslo: el tubo va de la cadera a la rodilla con +Y; la pernera cuelga desde la cadera
     p.bota.position.copy(p.F); p.bota.position.y -= Y_TOBILLO * (tumbado ? 0 : 1);
     if (tumbado) { p.bota.quaternion.copy(R.caida.getWorldQuaternion(_q)); p.bota.position.copy(p.F).addScaledVector(_v.set(0, -Y_TOBILLO, 0).applyQuaternion(_q), 1); }
-    else p.bota.rotation.set(0, p.yaw + p.s * 0.25 * (L === 'D' ? 1.6 : 0.6), 0);
+    else {
+      p.bota.rotation.set(0, p.yaw + p.s * 0.25 * (L === 'D' ? 1.6 : 0.6), 0);
+      if (fijos) {
+        // con los pies fijados, la bota sigue a la espinilla (de rodillas apoya la punta)
+        _dir.subVectors(p.E, p.F).normalize();
+        _q.setFromUnitVectors(ARRIBA, _dir);
+        _qb.copy(_q).multiply(p.bota.quaternion);
+        p.bota.quaternion.slerp(_qb, clamp(S.piesW * suave(0.25, 0.9, 1 - _dir.y), 0, 1));
+      }
+      p.bota.position.copy(p.F).addScaledVector(_v.set(0, -Y_TOBILLO, 0).applyQuaternion(p.bota.quaternion), 1);
+    }
   }
   // ---------- cara: hinchazón, párpados, boca, ojos ----------
   for (let i = 0; i < 12; i++) R.hinchazon[i] += (R.hinchazonObj[i] - R.hinchazon[i]) * Math.min(1, dt * 1.2);
@@ -333,14 +357,17 @@ function actualizarRival(R, dt, t) {
   R.proxParpadeo -= dt;
   if (R.proxParpadeo <= 0) { R.parpadeo = 1; R.proxParpadeo = 1.5 + Math.random() * 4; }
   R.gesto = Math.max(0, R.gesto - dt * 2.5);
+  R.mueca = Math.max(0, R.mueca - dt * 1.4); R.dientes = Math.max(0, R.dientes - dt * 1.6); R.bocaDolor = Math.max(0, R.bocaDolor - dt * 1.5);
+  cab.u.uMueca.value = clamp(R.mueca, 0, 1);
+  cab.u.uLab.value = clamp(R.dientes, 0, 1) * (1 - clamp(P.boca * 3, 0, 1));
   const parp = Math.sin(Math.min(1, R.parpadeo) * Math.PI);
   const cierreI = clamp((R.hinchazon[4] - 0.002) / 0.008, 0, 0.85) + clamp(R.hinchazon[0] / 0.04, 0, 0.12);
   const cierreD = clamp((R.hinchazon[5] - 0.002) / 0.008, 0, 0.85) + clamp(R.hinchazon[1] / 0.04, 0, 0.12);
-  const base = 1 - 0.25 * (P.cansancio || 0) - 0.5 * R.gesto - 0.7 * P.flojo;
+  const base = 1 - 0.25 * (P.cansancio || 0) - 0.5 * R.gesto - 0.7 * P.flojo - 0.95 * clamp(R.mueca * 1.3, 0, 1);
   cab.u.uOjo.value.set(clamp((base - parp) * (1 - cierreI), 0, 1), clamp((base - parp) * (1 - cierreD), 0, 1));
   cab.u.uJaw.value = clamp(P.boca, 0, 1) * 0.28;
-  // ojos miran al jugador
-  for (const o of cab.ojos) { o.lookAt(P.mira); }
+  // ojos miran al jugador; con el párpado cerrado el globo se hunde para no asomar por la piel
+  cab.ojos.forEach((o, i) => { o.lookAt(P.mira); o.position.z = o.userData.z0 - 0.0055 * (1 - clamp((i ? cab.u.uOjo.value.y : cab.u.uOjo.value.x) * 2.5, 0, 1)); });
   // matrices de colisión de la cabeza
   R.cabezaInvPrev.copy(R.cabezaInv);
   cab.grupo.updateMatrixWorld(true);

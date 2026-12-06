@@ -133,11 +133,24 @@ class Boxeo {
       a.sonar('resoplido', { en: this.R.alturaCabeza(), volumen: 0.35 + 0.3 * Math.random(), tono: 0.9 + Math.random() * 0.25 });
       a.sonar('aire', { en: this.R.brazos[g.def.lado].centro, volumen: 0.25, tono: 1.2 });
     };
-    this.ia.eventos.caer = (v) => {
-      a.sonar('lona', { en: this.R.base.position, volumen: 1, tono: 0.95 });
+    this.ia.eventos.caer = (tipo) => {
+      const suave = tipo === 'rodillas' || tipo === 'cuerdas';
+      a.sonar('lona', { en: this.R.base.position, volumen: suave ? 0.6 : 1, tono: suave ? 1.15 : 0.95 });
       this.ctx.entrada.izq.vibrar(0.3, 80); this.ctx.entrada.der.vibrar(0.3, 80);
       if (this.publico) a.sonar('ovacion', { volumen: 0.8 });
-      void v;
+    };
+    // derribo (también el diferido del hígado): empieza la cuenta
+    this.ia.eventos.derribo = () => { if (this.estado === 'asalto') this._empezarCuenta('rival'); };
+    this.ia.eventos.separar = () => this._decir('break');
+    this.ia.eventos.dolor = (zona, f, tipo) => {
+      if (this.t - (this._ultDolor || 0) < 0.22) return;
+      this._ultDolor = this.t;
+      const en = this.R.alturaCabeza();
+      if (zona === 'cabeza') { if (f > 0.2) a.sonar('quejido' + Math.floor(Math.random() * 4), { en, volumen: Math.min(1, 0.3 + f * 0.6), tono: 0.92 + Math.random() * 0.16 }); }
+      else {
+        a.sonar('expira' + Math.floor(Math.random() * 2), { en, volumen: Math.min(1, 0.4 + f * 0.5), tono: 0.95 + Math.random() * 0.1 });
+        if (zona === 'higado' && f > 0.4) setTimeout(() => a.sonar('gemido', { en: this.R.alturaCabeza(), volumen: Math.min(1, 0.35 + f * 0.4), tono: 0.95 + Math.random() * 0.1 }), 260);
+      }
     };
   }
 
@@ -166,7 +179,8 @@ class Boxeo {
     this.tarjeta = []; this.puntosAsalto = { j: 0, r: 0 }; this.resultado = null;
     const ia = this.ia;
     ia.salud = 100; ia.aguante = 100; ia.conciencia = 100; ia.caidas = 0; ia.caidasAsalto = 0; ia.sudor = 0.05; ia.estado = 'quieto';
-    ia.golpe = null; ia.cola = []; ia.reaccion = null; this.R.pose.caida = 0; this.R.pose.flojo = 0;
+    ia.golpe = null; ia.cola = []; ia.reiniciarPose(); this._ocultarCuenta?.();
+    for (const m of this.jug?.manos || []) m.g.limpiar();
     this.R.hinchazon.fill(0); this.R.hinchazonObj.fill(0); this.R.danos.reiniciar(); this.sangre.limpiar();
     this.cortes = [];
     Object.assign(this.jug, { salud: 100, aguante: 100, conciencia: 100, caidas: 0 });
@@ -176,6 +190,7 @@ class Boxeo {
     if (this.ctx.modo === 'ar') { pos = this.centro.clone(); this.ia.radio = 1.4; }
     else { pos = new THREE.Vector3(jugPos.x, 0, jugPos.z - 1.0); this.ia.radio = this.ring.medida / 2 - 0.45; }
     this.ia.centro.copy(this.centro);
+    this.ia.ring = this.ring ? { centro: this.centro.clone(), medio: this.ring.medida / 2 } : null;
     this.sangre.ySuelo = this.centro.y;
     const a = this._w.copy(jugPos).sub(pos);
     ia.colocar(pos, Math.atan2(a.x, a.z));
@@ -423,10 +438,15 @@ class Boxeo {
     if (res.tipo === 'bloqueo') {
       vImp = vForzada ?? m.vel.length();
       if (vImp < 1) return;
-      a.sonar('bloqueo', { en: res.punto, volumen: Math.min(1, 0.2 + vImp / 8), tono: 0.9 + Math.random() * 0.2 });
+      // golpe parado: sonido sordo, los guantes ceden algo, la cabeza apenas se mueve y casi no duele
+      const parada = ia.reaccion?.tipo === 'parada';
+      a.sonar(parada ? 'parada' : 'bloqueoSordo', { en: res.punto, volumen: Math.min(1, 0.3 + vImp / 7), tono: 0.9 + Math.random() * 0.2 });
+      if (!parada && vImp > 4) a.sonar('bloqueo', { en: res.punto, volumen: Math.min(0.5, vImp / 16), tono: 0.8 });
       mano.vibrar(Math.min(1, 0.2 + vImp / 10), 25);
-      ia.bloqueado(m.vel.clone().normalize());
-      R.impulsoPecho(m.vel.clone().normalize().multiplyScalar(vImp * 0.4));
+      const dirB = m.vel.clone().normalize();
+      ia.bloqueado(dirB, vImp, parada ? res.L : null);
+      R.impulsoPecho(dirB.clone().multiplyScalar(vImp * 0.25));
+      R.impulsoCabeza(R.alturaCabeza().add(this._w.set(0, -0.05, 0)), dirB.multiplyScalar(vImp * 0.12));
       this.puntosAsalto.j += 0.3;
       return;
     }
@@ -436,13 +456,15 @@ class Boxeo {
     let D = 1.15 * Math.pow(Math.max(0, vImp - 0.9), 1.3) * cans * (contra ? 1.4 : 1);
     const dir = m.vel.clone().normalize();
     const J = dir.clone().multiplyScalar(2.3 * vImp * 0.55);
+    const tipo = this._tipoGolpe(m.vel, res.tipo);
+    m.tipo = tipo;
     if (res.tipo === 'cabeza') {
       const z = clasificarGolpe(res.local);
       D *= z.zona === 'nuca' ? 0.4 : 1;
       R.impulsoCabeza(res.punto, J);
       a.sonar('cara' + Math.floor(Math.random() * 3), { en: res.punto, volumen: Math.min(1.2, 0.25 + vImp / 7), tono: 1.08 - Math.min(0.25, vImp * 0.025) + Math.random() * 0.08 });
       mano.vibrar(Math.min(1, 0.3 + vImp / 7), Math.round(25 + vImp * 6));
-      ia.recibir(D, z.ko, dir, 'cabeza');
+      ia.recibir(D, z.ko, dir, 'cabeza', { tipo, zonaCara: z.zona, f: D / 20, punto: res.punto });
       this._marcarCara(res.local, z, D, dir);
       this.puntosAsalto.j += D + 2;
       if (contra && D > 6) this.evento = '¡Contragolpe!';
@@ -454,14 +476,21 @@ class Boxeo {
       R.impulsoPecho(J.clone().multiplyScalar(1.6));
       a.sonar('cuerpo' + Math.floor(Math.random() * 2), { en: res.punto, volumen: Math.min(1.2, 0.3 + vImp / 7), tono: 1 + Math.random() * 0.1 });
       mano.vibrar(Math.min(1, 0.35 + vImp / 7), Math.round(30 + vImp * 5));
-      ia.recibir(D * 0.8, 0.15, dir, higado ? 'higado' : 'cuerpo');
+      ia.recibir(D * 0.8, 0.15, dir, higado ? 'higado' : 'cuerpo', { tipo, punto: res.punto });
       const ang = Math.atan2(loc.x, loc.z), u = 0.5 + ang / (2 * Math.PI), v = clamp((loc.y - 0.82) / 0.685, 0, 1);
       R.danos.marcaCuerpo(u, v, D / 14, this.t);
       this.puntosAsalto.j += D * 0.8 + 1;
       if (higado && D > 12) this.evento = 'Al hígado';
     }
     this._pintarMarcador();
-    if (ia.estado === 'caido') { this._empezarCuenta('rival'); }
+  }
+  /** Tipo de golpe por la dirección del guante en el espacio del rival (que mira a +Z). */
+  _tipoGolpe(vel, zona) {
+    const l = vel.clone().applyQuaternion(this.R.base.quaternion.clone().invert());
+    const adelante = Math.max(0, -l.z), lat = Math.abs(l.x), sube = l.y;
+    if (sube > 0.6 * vel.length() && sube > adelante * 0.7) return 'upper';
+    if (lat > adelante * 0.8) return 'gancho';
+    return zona === 'cuerpo' ? 'cuerpo' : 'recto';
   }
 
   /** Daño visible: moratón, hinchazón por zonas, cortes, sangre. */
@@ -766,14 +795,22 @@ class Boxeo {
     return {
       juego: j,
       get R() { return j.R; }, get ia() { return j.ia; },
-      /** Simula un golpe del jugador en una zona: 'menton', 'ceja', 'ojo', 'pomulo', 'boca', 'nariz', 'frente', 'cuerpo', 'higado'. */
-      golpear(zona = 'menton', v = 6, lado = 'I', mano = 'der') {
+      /**
+       * Simula un golpe del jugador en una zona: 'menton', 'ceja', 'ojo', 'pomulo', 'boca', 'nariz', 'frente', 'cuerpo', 'higado'.
+       * tipo: 'recto' | 'gancho' | 'upper' (cambia la dirección del guante y con ella la reacción).
+       */
+      golpear(zona = 'menton', v = 6, lado = 'I', mano = 'der', tipo = 'recto') {
         const R = j.R, s = lado === 'I' ? 1 : -1;
+        const torcer = (dir) => {
+          if (tipo === 'gancho') dir.multiplyScalar(0.45).add(new THREE.Vector3(-s, 0, 0).applyQuaternion(R.base.quaternion)).normalize();
+          if (tipo === 'upper') dir.multiplyScalar(0.45).add(new THREE.Vector3(0, 1, 0)).normalize();
+          return dir;
+        };
         const sitios = { menton: [0, -0.85], ceja: [s * 0.4, 0.2], ojo: [s * 0.42, -0.02], pomulo: [s * 0.55, -0.15], boca: [s * 0.08, -0.5], nariz: [0, -0.15], frente: [0, 0.5], mandibula: [s * 0.7, -0.55], sien: [s * 0.85, 0.15] };
         const m = j.jug.manos.find(x => x.lado === mano);
         if (zona === 'cuerpo' || zona === 'higado') {
           const p = R.base.localToWorld(new THREE.Vector3(zona === 'higado' ? -0.1 : 0, 1.1, 0.13));
-          const dir = p.clone().sub(j.jug.cabeza).normalize();
+          const dir = torcer(p.clone().sub(j.jug.cabeza).normalize());
           m.vel.copy(dir).multiplyScalar(v);
           j._golpeJugador(m, { tipo: 'cuerpo', punto: p, normal: dir.clone().negate() }, v);
           return;
@@ -782,11 +819,28 @@ class Boxeo {
         const local = puntoCara(fx, fy, R.cab.forma, new THREE.Vector3());
         const punto = local.clone().applyMatrix4(R.cabezaMatriz);
         const nrm = new THREE.Vector3(local.x / (RX * RX), local.y / (RY * RY), local.z / (RZ * RZ)).transformDirection(R.cabezaMatriz);
-        const dir = nrm.clone().negate();
+        const dir = torcer(nrm.clone().negate());
         m.vel.copy(dir).multiplyScalar(v);
         const est = j.estado; if (j.ia.estado === 'pelea') j._golpeJugador(m, { tipo: 'cabeza', local, punto, normal: nrm }, v); else return est;
       },
       estado() { return { estado: j.estado, reloj: j.reloj, asalto: j.asalto, rival: { salud: j.ia.salud, aguante: j.ia.aguante, conciencia: j.ia.conciencia, estado: j.ia.estado, caidas: j.ia.caidas }, jugador: { ...j.jug, manos: undefined }, evento: j.evento, hinchazon: j.R.hinchazon.map(x => +x.toFixed(4)) }; },
+      /** Golpe que choca con su guante (bloqueado). */
+      bloquear(v = 6, L = 'I') { const b = j.R.brazos[L], m = j.jug.manos[1]; m.vel.copy(b.centro).sub(j.jug.cabeza).normalize().multiplyScalar(v); j._golpeJugador(m, { tipo: 'bloqueo', punto: b.centro.clone(), L }, v); },
+      /** Fuerza una defensa: 'alta' | 'codos' | 'parada' | 'esquiva' | 'agacha' | 'atras' | 'retrocede' | 'abrazo'. */
+      defender(tipo = 'alta') {
+        const ia = j.ia, m = j.jug.manos[1];
+        if (tipo === 'abrazo') { ia.reaccion = null; ia._abrazar(); return; }
+        ia.reaccion = { tipo, lado: 1, t: 0, ent: 0.1, dur: 1.5, desde: m, guante: 'I', error: new THREE.Vector3() };
+      },
+      /** Fuerza una caída: 'espaldas' | 'lado' | 'rodillas' | 'cuatro' | 'cuerdas' (cuerdas solo en RV). */
+      caer(tipo = 'espaldas') {
+        const ia = j.ia, dir = new THREE.Vector3(0, 0, -1).applyQuaternion(j.R.base.quaternion);
+        const info = { espaldas: { tipo: 'upper' }, lado: { tipo: 'gancho' }, rodillas: { zona: 'higado' }, cuatro: { zona: 'cuerpo' }, cuerdas: {} }[tipo] || {};
+        if (tipo === 'cuerdas' && !ia.ring) return 'sin ring';
+        const r = Math.random, cc = ia._cercaCuerdas; Math.random = () => (tipo === 'cuatro' ? 0.7 : 0.01); ia._cercaCuerdas = () => tipo === 'cuerdas';
+        try { ia.caer(dir, info); } finally { Math.random = r; ia._cercaCuerdas = cc; }
+        return ia.caidaTipo;
+      },
       empezar() { if (j.estado === 'fin') j.nuevaPelea(); if (j.estado === 'previo') j._empezarAsalto(); },
       quieto(si = true) { j.ia.contraataca = !si; },
       tiempo(seg) { j.reloj = seg; },

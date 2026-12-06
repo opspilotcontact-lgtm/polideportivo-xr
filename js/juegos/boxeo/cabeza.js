@@ -155,7 +155,7 @@ function parchear(mat, u) {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
 attribute vec3 aDir; attribute vec4 aW0; attribute vec4 aW1; attribute vec4 aW2; attribute float aJaw;
-uniform vec4 uH0; uniform vec4 uH1; uniform vec4 uH2; uniform float uJaw; uniform vec3 uPivote;
+uniform vec4 uH0; uniform vec4 uH1; uniform vec4 uH2; uniform float uJaw; uniform vec3 uPivote; uniform float uMueca;
 varying vec3 vDir;
 mat3 rotXb(float a){ float c = cos(a), s = sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -163,10 +163,13 @@ objectNormal = rotXb(uJaw * aJaw) * objectNormal;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 float hin = dot(aW0, uH0) + dot(aW1, uH1) + dot(aW2, uH2);
 transformed += normal * hin;
+// mueca de dolor: las cejas bajan y se juntan, los pómulos suben (ojos apretados)
+transformed.y += uMueca * (-0.0045 * (aW0.x + aW0.y) + 0.0035 * (aW0.z + aW0.w));
+transformed.x -= uMueca * 0.0018 * (aW0.x - aW0.y);
 transformed = uPivote + rotXb(uJaw * aJaw) * (transformed - uPivote);
 vDir = aDir;`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vDir; uniform vec2 uOjo; uniform float uJaw; uniform vec4 uBoca; uniform vec4 uOjoGeo;
+varying vec3 vDir; uniform vec2 uOjo; uniform float uJaw; uniform vec4 uBoca; uniform vec4 uOjoGeo; uniform float uLab;
 float almendra(vec2 p, float lado, float abre) {
   vec2 q = vec2((p.x - lado * uOjoGeo.x) / uOjoGeo.z, (p.y - uOjoGeo.y + 0.25 * uOjoGeo.w * (1. - abre)) / (uOjoGeo.w * max(abre, 0.002)));
   if (abs(q.x) > 1.15) return 10.;
@@ -180,7 +183,9 @@ if (vDir.z > 0.3) {
   if (mI < 1. && uOjo.x > 0.05) discard;
   if (mD < 1. && uOjo.y > 0.05) discard;
   pest = min(uOjo.x > 0.05 ? mI : 10., uOjo.y > 0.05 ? mD : 10.);
-  if (uJaw > 0.012 && vDir.y < uBoca.x && vDir.y > uBoca.y && abs(vDir.x) < uBoca.z) discard;
+  // boca abierta (mandíbula) o labios retraídos con los dientes apretados (se ve el protector)
+  float lab = uLab * 0.034 * (1. - smoothstep(0.55, 1.0, abs(vDir.x) / uBoca.z));
+  if ((uJaw > 0.012 || lab > 0.002) && vDir.y < uBoca.x + lab && vDir.y > uBoca.y - lab * 0.8 && abs(vDir.x) < uBoca.z * (uJaw > 0.012 ? 1. : 0.85)) discard;
 }
 #include <clipping_planes_fragment>`)
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -198,7 +203,7 @@ export function crearCabeza({ matCara, matPiel, forma = {}, colorProtector = '#2
   const { g, bocaY0, bocaY1 } = geometriaCabeza(forma);
   const u = {
     uH0: { value: new THREE.Vector4() }, uH1: { value: new THREE.Vector4() }, uH2: { value: new THREE.Vector4() },
-    uJaw: { value: 0 }, uPivote: { value: new THREE.Vector3(0, -0.012, -0.012) },
+    uJaw: { value: 0 }, uMueca: { value: 0 }, uLab: { value: 0 }, uPivote: { value: new THREE.Vector3(0, -0.012, -0.012) },
     uOjo: { value: new THREE.Vector2(1, 1) }, uBoca: { value: new THREE.Vector4(bocaY0, bocaY1, BOCA_W * 0.93, 0) },
     uOjoGeo: { value: new THREE.Vector4(OJO.fx, OJO.fy, OJO.hw, OJO.hh) },
   };
@@ -217,6 +222,7 @@ export function crearCabeza({ matCara, matPiel, forma = {}, colorProtector = '#2
     const r = 0.0122;
     const ojo = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), matEsclera);
     ojo.position.set(S.x - lado * 0.0005, S.y, S.z - r + 0.0028);
+    ojo.userData.z0 = ojo.position.z;
     grupo.add(ojo);
     const cuenca = new THREE.Mesh(new THREE.SphereGeometry(0.017, 12, 8), matCuenca);
     cuenca.position.copy(ojo.position).add(new THREE.Vector3(0, 0, -0.006)); cuenca.scale.set(1.25, 0.8, 1);
