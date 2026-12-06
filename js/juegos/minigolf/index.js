@@ -10,7 +10,7 @@ import { construirHoyo, ondearBandera, R_BOLA, R_COPA } from './construir.js';
 import { MundoHoyo, Bola } from './mundo.js';
 import { crearMateriales, materialBola, TEMAS } from './materiales.js';
 import { construirParque } from './parque.js';
-import { Palo, barrido, CABEZA } from './palo.js';
+import { Palo, barrido, CABEZA, V_MIN_GOLPE } from './palo.js';
 import { prepararSonidos, sonidoBanda } from './sonidos.js';
 import { pintarMarcador, pintarTarjeta, NOMBRES_RESULTADO } from './ui.js';
 import { masCercana, fueraDelRecorrido } from './trazado.js';
@@ -29,6 +29,11 @@ const OPCIONES = [
 
 const ARRIBA = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
+const _m2 = new THREE.Matrix4(), _m3 = new THREE.Matrix3(), _s = new THREE.Vector3(), _q2 = new THREE.Quaternion();
+// Agarre por defecto del putter (mano derecha; ver NOTAS.md): el palo sale del puño 50° por debajo del eje del
+// mango (−Z del gripSpace) hacia −Y (adelante del antebrazo), o sea, casi en la línea del antebrazo.
+const AGARRE_PUTTER = { rot: [-50, 0, 0], pos: [0, 0, 0] };
+const V_CABEZA_MAX = 4.6, FACTOR_BOLA = 1.55, V_BOLA_MAX = 7.5;
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const solCache = new WeakMap();
 
@@ -64,7 +69,8 @@ class Minigolf {
     this.construidos = []; this.efectos = [];
     this.camYaw = 0; this.camDist = 1.6; this.camAlt = 1.0; this.camPos = new THREE.Vector3(); this.camMira = new THREE.Vector3();
     this.ultimoReposo = new THREE.Vector3();
-    this.cabezaAntes = null;
+    this.cab = null; this.cabAntes = null; this.vCab = null;   // pose de la cabeza del putter (recorrido)
+    this.memGolpe = { lado: 0 }; this.bloqueo = 0; this.tGolpe = 9; this.tRoce = 0; this.velRoce = 0;
     this.mandosOcultos = ctx.modo !== 'pc';
   }
 
@@ -99,7 +105,11 @@ class Minigolf {
     // putter
     const datos = this.ctx.datos();
     this.largo = datos.largo || this.op.largo;
-    if (this.modo !== 'pc') { this.palo = new Palo(this.op.color); this.palo.ajustar(this.largo); }
+    if (this.modo !== 'pc') {
+      this.palo = new Palo(this.op.color); this.palo.ajustar(this.largo);
+      this.ag = this.ctx.agarre('putter', AGARRE_PUTTER, 'Putter');
+      this.roce = audio.bucle('mg_roce', { en: new THREE.Vector3() });
+    }
     // marcador y tarjeta
     const { Panel, puntero } = this.ctx;
     this.marcador = new Panel({ ancho: 0.16, alto: 0.1, ppm: 2600, interactivo: false, nombre: 'marcadorMinigolf' });
@@ -124,7 +134,7 @@ class Minigolf {
     const manoPalo = this.op.mano === 'izq' ? entrada.izq : entrada.der;
     const otra = manoPalo === entrada.der ? entrada.izq : entrada.der;
     this.manoPalo = manoPalo; this.otraMano = otra;
-    if (this.palo) manoPalo.grip.add(this.palo.grupo);
+    if (this.palo) { this.ag.grupo(manoPalo).add(this.palo.grupo); this.cab = null; }
     this.marcador.mesh.removeFromParent();
     if (this.modo === 'pc') { this.marcador.mesh.position.set(-0.22, 0.13, -0.5); this.marcador.mesh.rotation.set(0, 0, 0); this.marcador.mesh.scale.setScalar(1); camara.add(this.marcador.mesh); }
     else { this.marcador.mesh.position.set(0, 0.075, 0.03); this.marcador.mesh.rotation.set(-0.75, 0, 0); otra.grip.add(this.marcador.mesh); }
@@ -251,7 +261,7 @@ class Minigolf {
     if (!conservar) { this.golpesHoyo = 0; this.ultimoReposo.copy(C.salida); }
     this.bola.colocar(conservar ? this.ultimoReposo : C.salida);
     this.f.colocar(this.bola.cuerpo, conservar ? this.ultimoReposo : C.salida);
-    this.estado = 'apuntando';
+    this.estado = 'apuntando'; this.rearmar();
     this.tarjeta.mesh.visible = false;
     // luz que cubre el hoyo
     const caja = C.caja, centro = caja.getCenter(new THREE.Vector3()), tam = caja.getSize(new THREE.Vector3());
@@ -329,6 +339,7 @@ class Minigolf {
     const subir = (this.estado === 'rodando' && dCopa < 0.9) || this.estado === 'enHoyo' ? 0.16 : 0;
     palo.position.y += (palo.userData.y0 + subir - palo.position.y) * Math.min(1, dt * 6);
 
+    if (this.palo) this.actualizarPalo(dt);
     switch (this.estado) {
       case 'apuntando': this.entradaGolpe(B, dt); break;
       case 'rodando': {
@@ -339,7 +350,7 @@ class Minigolf {
         if (B.y < this.C.yMin - 0.3) { this.penalizar('Fuera del recorrido: +1', 'mg_fallo', Bw); break; }
         if (this.bola.quieta > 0.35 || this.tRodando > 25) {
           if (fueraDelRecorrido(this.C.muestras, B)) { this.penalizar('Fuera del recorrido: +1', 'mg_fallo', Bw); break; }
-          this.estado = 'apuntando'; this.ultimoReposo.copy(B);
+          this.estado = 'apuntando'; this.rearmar(); this.ultimoReposo.copy(B);
           this.bola.colocar(B); this.f.colocar(this.bola.cuerpo, B);
           if (this.golpesHoyo >= this.H.def.par + 6) { this.ctx.avisar('Máximo de golpes', 2); this.terminarHoyo(); break; }
           this.camYaw = this.yawHacia(B);
@@ -355,7 +366,7 @@ class Minigolf {
       case 'penalizado':
         this.tPen -= dt;
         if (this.tPen <= 0) {
-          this.estado = 'apuntando';
+          this.estado = 'apuntando'; this.rearmar();
           this.bola.colocar(this.ultimoReposo); this.f.colocar(this.bola.cuerpo, this.ultimoReposo);
           if (this.modo === 'vr') this.siguienteAuto = 0.2;
         }
@@ -394,37 +405,140 @@ class Minigolf {
       }
       return;
     }
-    // XR: cabeza del putter (en coordenadas del recorrido)
-    const mano = this.manoPalo;
-    if (!mano.conectada) return;
+    // XR: barrido de la cabeza del putter (ya apoyada en el suelo, ver actualizarPalo) contra la bola
+    const mano = this.manoPalo, c = this.cab;
+    if (!mano.conectada || !c) return;
     this.palo.activo(true);
-    mano.grip.updateMatrixWorld(true);
-    const Hw = new THREE.Vector3(0, 0, -this.largo).applyMatrix4(mano.grip.matrixWorld);
-    const H1 = Hw.clone().applyMatrix4(this.inv);
-    const qL = _q.setFromRotationMatrix(_m.copy(this.inv).multiply(mano.grip.matrixWorld));
-    const n = new THREE.Vector3(1, 0, 0).applyQuaternion(qL), a = new THREE.Vector3(0, 1, 0).applyQuaternion(qL), s = new THREE.Vector3(0, 0, 1).applyQuaternion(qL);
-    const H0 = this.cabezaAntes || H1;
-    const hit = barrido(H0, H1, n, a, s, B);
-    this.cabezaAntes = H1.clone();
-    if (hit) {
-      const vw = mano.velocidadEn(Hw, new THREE.Vector3());
-      const vl = vw.transformDirection(this.inv).multiplyScalar(vw.length());
-      const vn = vl.dot(hit.dir);
-      if (vn > 0.04) {
-        const tang = vl.clone().addScaledVector(hit.dir, -vn);
-        const vb = hit.dir.clone().multiplyScalar(vn * 1.55).addScaledVector(tang, 0.08);
-        const fin = this.tangente(vb);
-        const k = Math.min(7.5, fin.length()) / Math.max(1e-6, fin.length());
-        this.golpear(fin.multiplyScalar(k));
+    const a0 = this.cabAntes || c;
+    const vMin = this.bloqueo > 0 ? Infinity : V_MIN_GOLPE;
+    if (this.bloqueo > 0) this.bloqueo -= dt;
+    const r = barrido(a0.H, a0.Q, c.H, c.Q, B, this.vCab, this.memGolpe, vMin);
+    if (r?.golpe?.solapado) {
+      // empujón desde parado con la cara ya pegada: la velocidad estimada aún está subiendo; espera unos
+      // fotogramas (máx. ~50 ms) y usa la mayor, para que el empujón no salga flojo
+      const p = this.pendiente ??= { k: 0, vn: 0, dir: r.golpe.dir };
+      p.k++;
+      const subiendo = r.golpe.vn > p.vn * 1.04;
+      p.vn = Math.max(p.vn, r.golpe.vn);
+      if (subiendo && p.k < 4) return;
+      r.golpe.vn = p.vn;
+    }
+    // si mientras esperaba la cabeza ya ha salido de la bola, el golpe pendiente sale igual
+    const res = r?.golpe ? r : this.pendiente ? { golpe: { dir: this.pendiente.dir, vn: this.pendiente.vn, f: 0 } } : r;
+    if (!res?.golpe) this.pendiente = null;
+    if (res?.golpe) {
+      this.pendiente = null;
+      const { dir, vn } = res.golpe;
+      const dirT = this.tangente(dir);
+      if (dirT.lengthSq() > 1e-4) {
+        dirT.normalize();
+        const tang = this.tangente(this.vCab.clone().addScaledVector(dir, -vn));
+        const vb = dirT.multiplyScalar(Math.min(V_CABEZA_MAX, vn) * FACTOR_BOLA).addScaledVector(tang, 0.08);
+        if (vb.length() > V_BOLA_MAX) vb.setLength(V_BOLA_MAX);
+        this.ultimoGolpe = { vn: +vn.toFixed(3), vb: +vb.length().toFixed(3), f: +res.golpe.f.toFixed(3) };
+        this.golpear(vb);
+        this.memGolpe.lado = 0; this.memGolpe.dentro = false; this.tGolpe = 0;
         return;
       }
     }
-    // línea de tiro con el putter cerca
-    if (this.op.linea && H1.distanceTo(B) < 0.6) {
-      const lado = Math.sign(n.dot(_c.copy(B).sub(H1))) || 1;
-      const dir = n.clone().multiplyScalar(lado); dir.y = 0;
-      if (dir.lengthSq() > 0.05) this.dibujarLinea(B, dir.normalize(), 3, false, 0.5);
+    if (r?.lento) {
+      // toque sin fuerza: la bola no se mueve y la cabeza se queda pegada a ella en vez de atravesarla
+      const off = _a.copy(r.lento.dir).multiplyScalar(-r.lento.pen).applyQuaternion(_q.copy(c.Qpiv).invert());
+      this.palo.cabeza.position.add(off);
     }
+    // línea de tiro: desde la bola, en la dirección de la cara que la mira, con el putter cerca
+    if (this.op.linea && c.H.distanceTo(B) < 0.9) {
+      const n = _b.set(1, 0, 0).applyQuaternion(c.Q), aT = _c.set(0, 1, 0).applyQuaternion(c.Q);
+      const rel = _a.copy(B).sub(c.H);
+      if (Math.abs(rel.dot(aT)) < 0.2) {
+        const dir = n.clone().multiplyScalar(Math.sign(n.dot(rel)) || 1); dir.y = 0;
+        if (dir.lengthSq() > 0.05) this.dibujarLinea(B, dir.normalize(), 3, false, 0.5);
+      }
+    }
+  }
+
+  /** Tras cada cambio a «apuntando» (o teletransporte): sin golpes un instante y sin memoria de cara. */
+  rearmar() { this.memGolpe.lado = 0; this.memGolpe.dentro = false; this.pendiente = null; this.bloqueo = 0.3; this.cab = null; this.vCab = null; }
+
+  /** Altura del recorrido bajo (x, z) (rayo hacia abajo desde yDesde): calle, rampas, bandas, obstáculos. */
+  sueloBajo(x, z, yDesde) {
+    const R = this.R;
+    this._raySuelo ??= new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+    this._raySuelo.origin = { x, y: yDesde, z };
+    this._filtroSuelo ??= col => col.__tipo === 'suelo' || col.__tipo === 'banda' || col.__tipo === 'agua';
+    const hit = this.f.mundo.castRayAndGetNormal(this._raySuelo, 4, false, undefined, undefined, undefined, undefined, this._filtroSuelo);
+    if (hit) {
+      const n = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
+      if (n.y < 0) n.negate();
+      return { y: yDesde - (hit.timeOfImpact ?? hit.toi), n };
+    }
+    return { y: this.rec?.rejilla?.ySuelo ?? 0, n: ARRIBA.clone() };
+  }
+
+  /**
+   * Cada fotograma (XR): pose del putter. Si la cabeza quedaría por debajo de la superficie, sube en vertical
+   * hasta apoyarse y desliza sobre ella; el palo se inclina y acorta (pivote en el puño) para seguir unido a la
+   * cabeza, y la suela se gira para quedar plana. Deja en this.cab la pose de la cabeza en coordenadas del recorrido.
+   */
+  actualizarPalo(dt) {
+    const mano = this.manoPalo, P = this.palo;
+    if (!mano.conectada || !this.inv) return;
+    P.pivote.quaternion.identity(); P.cabeza.rotation.set(0, 0, 0); P.verLargo(this.largo); P.cabeza.position.set(0, 0, -this.largo);
+    P.grupo.updateMatrixWorld(true);
+    _m2.multiplyMatrices(this.inv, P.grupo.matrixWorld);
+    const G = new THREE.Vector3(), Qg = new THREE.Quaternion(); _m2.decompose(G, Qg, _s);
+    const u = new THREE.Vector3(0, 0, -1).applyQuaternion(Qg);
+    const L = this.largo, hh = CABEZA.medioAlto;
+    const Hn = G.clone().addScaledVector(u, L);
+    this.cabNom = { G: G.clone(), u: u.clone(), H: Hn.clone() };
+    const yRayo = Math.max(G.y, Hn.y) + 0.05;
+    const suelo = this.sueloBajo(Hn.x, Hn.z, yRayo);
+    const qIncl = new THREE.Quaternion(); let Lv = L; const H = Hn.clone();
+    const contacto = Hn.y < suelo.y + hh;
+    if (contacto) {
+      // la cabeza sube en vertical hasta apoyarse (no se mueve en planta: el golpe pasa por donde lo lleva la
+      // mano); el palo apunta del puño a la cabeza apoyada, así que se inclina y se acorta a la vez
+      H.y = suelo.y + hh;
+      const d = H.clone().sub(G); Lv = Math.max(0.05, d.length());
+      qIncl.setFromUnitVectors(u, d.divideScalar(Lv));
+    }
+    // visual: inclinación en el marco del grupo y largo
+    const Qpiv = qIncl.clone().multiply(Qg);                       // pivote → recorrido
+    P.pivote.quaternion.copy(Qg).invert().multiply(qIncl).multiply(Qg);
+    P.verLargo(Lv); P.cabeza.position.set(0, 0, -Lv);
+    // suela plana cerca del suelo: giro de la cabeza sobre la normal de su cara
+    const n1 = new THREE.Vector3(1, 0, 0).applyQuaternion(Qpiv), s1 = new THREE.Vector3(0, 0, 1).applyQuaternion(Qpiv);
+    const w = contacto ? 1 : THREE.MathUtils.clamp(1 - (Hn.y - suelo.y - hh) / 0.05, 0, 1);
+    let th = 0;
+    if (w > 0) {
+      const Np = suelo.n.clone().addScaledVector(n1, -n1.dot(suelo.n));
+      if (Np.lengthSq() > 1e-4) { Np.normalize(); th = THREE.MathUtils.clamp(Math.atan2(n1.dot(_a.crossVectors(s1, Np)), s1.dot(Np)), -0.7, 0.7) * w; }
+    }
+    P.cabeza.rotation.x = th;
+    const Q = Qpiv.clone().multiply(_q2.setFromAxisAngle(_a.set(1, 0, 0), th));
+    // velocidad del punto de impacto: la de la mano (regresión del núcleo) en la posición real de la cabeza
+    const Hw = this.mundoDe(H, new THREE.Vector3());
+    const vw = mano.velocidadEn(Hw, new THREE.Vector3());
+    const vl = vw.applyMatrix3(_m3.setFromMatrix4(this.inv));
+    this.vCab = this.vCab ? this.vCab.lerp(vl, 0.5) : vl;
+    this.cabAntes = this.cab;
+    // salto del seguimiento (o de la mano entre fotogramas): sin barrido ni golpes un momento
+    if (this.cabAntes && this.cabAntes.H.distanceTo(H) > 0.25) { this.cabAntes = null; this.bloqueo = Math.max(this.bloqueo, 0.15); this.vCab = vl; this.saltoVel = 0.12; }
+    if (this.saltoVel > 0) { this.saltoVel -= dt; this.bloqueo = Math.max(this.bloqueo, 0.02); }
+    this.cab = { H, Q, Qpiv, contacto, suelo: suelo.y };
+    // roce: háptica suave y sonido mientras la cabeza desliza apoyada
+    this.tGolpe += dt;
+    const a0 = this.cabAntes;
+    const vh = a0 ? Math.hypot(H.x - a0.H.x, H.z - a0.H.z) / Math.max(dt, 1e-3) : 0;
+    this.velRoce += (Math.min(4, vh) - this.velRoce) * Math.min(1, dt * 15);
+    if (contacto && a0 && !a0.contacto && this.tGolpe > 0.15) {
+      mano.vibrar(0.14, 16);
+      this.ctx.audio.sonar('mg_suelo', { en: Hw, volumen: 0.12, tono: 1.7 });
+    }
+    const roza = contacto && this.velRoce > 0.05;
+    this.roce?.ajustar(roza ? Math.min(0.45, this.velRoce * 0.35) : 0, 0.8 + Math.min(0.6, this.velRoce * 0.25), Hw);
+    this.tRoce -= dt;
+    if (roza && this.tRoce <= 0 && this.tGolpe > 0.15) { mano.vibrar(Math.min(0.22, 0.04 + this.velRoce * 0.09), 14); this.tRoce = 0.07; }
   }
 
   /** Proyecta una velocidad sobre el plano del suelo bajo la bola. */
@@ -458,12 +572,12 @@ class Minigolf {
   }
 
   calibrarPalo(B) {
-    const m = this.manoPalo; m.grip.updateMatrixWorld(true);
-    const eje = new THREE.Vector3(0, 0, -1).applyQuaternion(m.grip.getWorldQuaternion(_q));
-    const suelo = this.mundoDe(B, new THREE.Vector3()).y - R_BOLA;
-    if (eje.y > -0.5) { this.ctx.avisar('Apunta el palo al suelo y pulsa X', 2); return; }
-    const pos = m.grip.getWorldPosition(new THREE.Vector3());
-    const L = THREE.MathUtils.clamp((pos.y - suelo - CABEZA.medioAlto) / -eje.y, 0.5, 1.2);
+    void B;
+    const m = this.manoPalo, cn = this.cabNom;
+    if (!cn) return;
+    if (cn.u.y > -0.5) { this.ctx.avisar('Apunta el palo al suelo y pulsa X', 2); return; }
+    const suelo = this.sueloBajo(cn.H.x, cn.H.z, Math.max(cn.G.y, cn.H.y) + 0.05).y;
+    const L = THREE.MathUtils.clamp((cn.G.y - suelo - CABEZA.medioAlto) / -cn.u.y, 0.5, 1.2);
     this.largo = L; this.palo.ajustar(L);
     const d = this.ctx.datos(); d.largo = L; this.ctx.guardarDatos(d);
     this.ctx.avisar(`Palo ajustado: ${Math.round(L * 100)} cm`, 1.6);
@@ -587,7 +701,7 @@ class Minigolf {
     const Brot = new THREE.Vector3(B.x, 0, B.z).applyQuaternion(raiz.quaternion);
     raiz.position.set(destino.x - Brot.x, 0, destino.z - Brot.z);
     raiz.updateMatrixWorld(true);
-    this.cabezaAntes = null;
+    this.rearmar();
     if (!instantaneo) this.ctx.audio.sonar('mg_tele', { volumen: 0.35 });
   }
   girarJugador(ang) {
@@ -596,7 +710,7 @@ class Minigolf {
     const q = new THREE.Quaternion().setFromAxisAngle(ARRIBA, ang);
     raiz.position.sub(cab).applyQuaternion(q).add(cab);
     raiz.quaternion.premultiply(q);
-    raiz.updateMatrixWorld(true); this.cabezaAntes = null;
+    raiz.updateMatrixWorld(true); this.rearmar();
     this.ctx.audio.sonar('mg_tele', { volumen: 0.15, tono: 1.6 });
   }
 
@@ -717,7 +831,7 @@ class Minigolf {
   }
   destruir() {
     this.f.destruir();
-    this.rodar?.parar();
+    this.rodar?.parar(); this.roce?.parar();
     this.palo?.liberar();
     this.marcador.destruir();
     if (window.__minigolf?.juego === this) delete window.__minigolf;
