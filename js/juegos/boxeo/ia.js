@@ -369,7 +369,7 @@ export class IA {
       const k = clamp(P.caida * 1.3, 0, 1);
       for (const L of ['I', 'D']) {
         const s = L === 'I' ? 1 : -1;
-        const tirado = _v.set(s * 0.42, 1.25, 0.12).applyMatrix4(R.caida.matrixWorld);
+        const tirado = _v.set(s * 0.45, 1.3, -0.02).applyMatrix4(R.caida.matrixWorld);
         objetivo[L].lerp(tirado, k);
         polo[L].set(s, 0, 0).applyQuaternion(R.base.quaternion);
       }

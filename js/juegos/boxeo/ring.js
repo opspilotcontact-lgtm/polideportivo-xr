@@ -24,7 +24,7 @@ function texturaLona() {
   }
   for (let k = 0; k < 400; k++) { x.strokeStyle = `rgba(60,55,50,${Math.random() * 0.12})`; x.lineWidth = 1 + Math.random() * 3; x.beginPath(); const px = Math.random() * n, py = Math.random() * n; x.moveTo(px, py); x.lineTo(px + (Math.random() - 0.5) * 60, py + (Math.random() - 0.5) * 60); x.stroke(); }
   // círculo central discreto
-  x.strokeStyle = 'rgba(40,40,60,0.18)'; x.lineWidth = 10; x.beginPath(); x.arc(n / 2, n / 2, n * 0.14, 0, Math.PI * 2); x.stroke();
+  x.strokeStyle = 'rgba(40,40,60,0.07)'; x.lineWidth = 8; x.beginPath(); x.arc(n / 2, n / 2, n * 0.14, 0, Math.PI * 2); x.stroke();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }

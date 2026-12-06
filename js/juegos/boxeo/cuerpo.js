@@ -239,6 +239,9 @@ function actualizarRival(R, dt, t) {
     m.a.clampScalar(-1.1, 1.1);
   }
   // ---------- tronco ----------
+  // tumbado en la lona: el tronco se estira (sin inclinarse) y la cabeza cae hacia un lado
+  const tum = suave(0.3, 0.95, P.caida);
+  if (tum > 0) { P.inclinar *= 1 - tum; P.lateral *= 1 - tum; P.giro *= 1 - tum; P.agachar *= 1 - tum; }
   const agachar = P.agachar;
   R.cadera.position.set(P.desplaza.x, Y_CADERA - 0.13 * agachar + P.rebote + P.desplaza.y, P.desplaza.z);
   R.cadera.rotation.set(0.1 * agachar, P.giro * 0.35, P.lateral * 0.3);
@@ -248,7 +251,7 @@ function actualizarRival(R, dt, t) {
   R.pecho.rotation.set(P.inclinar * 0.55 + R.muellePecho.a.x * 0.6 - 0.02 * resp * (0.4 + (P.cansancio || 0)), P.giro * 0.35 + R.muellePecho.a.y * 0.6, P.lateral * 0.35 + R.muellePecho.a.z * 0.6);
   R.pecho.scale.set(1 + 0.012 * resp, 1, 1 + 0.02 * resp * (0.5 + (P.cansancio || 0)));
   R.caida.rotation.set(-P.caida * P.caidaDir * 1.45, 0, P.caidaLado || 0);
-  R.caida.position.set(0, 0.1 * suave(0.5, 1, P.caida), 0);
+  R.caida.position.set(0, 0.11 * suave(0.5, 1, P.caida), 0);
   R.base.updateMatrixWorld(true);
   // cabeza: mirar al objetivo + muelle
   R.cuello.rotation.set(0, 0, 0); R.nuca.rotation.set(0, 0, 0);
@@ -256,8 +259,8 @@ function actualizarRival(R, dt, t) {
   _v.copy(P.mira); R.nuca.worldToLocal(_v);
   const yawL = Math.atan2(_v.x, _v.z), pitchL = -Math.atan2(_v.y - 0.1, Math.hypot(_v.x, _v.z));
   const mc = R.muelleCabeza.a;
-  R.cuello.rotation.set(clamp(pitchL, -0.6, 0.6) * 0.35 + mc.x * 0.35, clamp(yawL, -1, 1) * 0.4 + mc.y * 0.4, mc.z * 0.35);
-  R.nuca.rotation.set(clamp(pitchL, -0.6, 0.6) * 0.65 + mc.x * 0.65 + 0.35 * P.flojo, clamp(yawL, -1, 1) * 0.6 + mc.y * 0.6, mc.z * 0.65);
+  R.cuello.rotation.set(clamp(pitchL, -0.6, 0.6) * 0.35 * (1 - tum) + mc.x * 0.35, clamp(yawL, -1, 1) * 0.4 * (1 - tum) + mc.y * 0.4, mc.z * 0.35);
+  R.nuca.rotation.set((clamp(pitchL, -0.6, 0.6) * 0.65 + 0.35 * P.flojo) * (1 - tum) - 0.25 * tum + mc.x * 0.65, (clamp(yawL, -1, 1) * 0.6) * (1 - tum) + 0.5 * tum + mc.y * 0.6, mc.z * 0.65 + 0.3 * tum);
   R.base.updateMatrixWorld(true);
 
   // ---------- brazos (IK) ----------
