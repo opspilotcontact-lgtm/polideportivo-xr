@@ -85,6 +85,7 @@ async function abrirDetalle(def) {
     avisar('Cargando ' + def.nombre + '…', 1.2);
     const mod = await def.cargar();
     detalle = { def, mod, valores: ajustes.cargar(def.id, mod.default.opciones || []) };
+    aviso.mesh.visible = false;
     pintarMenuPrincipal();
   } catch (e) { fallo('No se pudo cargar ' + def.nombre, e); }
 }
@@ -100,13 +101,13 @@ function avisar(texto, segundos = 2.5) {
 }
 
 // ---------- pausa ----------
-const pausa = puntero.registrar(new Panel({ ancho: 0.9, alto: 0.95, nombre: 'pausa' }));
+const pausa = puntero.registrar(new Panel({ ancho: 0.9, alto: 0.86, nombre: 'pausa' }));
 pausa.mesh.visible = false; escena.add(pausa.mesh);
 let pausaVista = 'principal';
 function abrirPausa() {
   if (!A.juego || A.cargando) return;
   A.pausa = true; pausaVista = 'principal';
-  colocarDelante(pausa.mesh, 0.75, -0.1);
+  colocarDelante(pausa.mesh, A.modo === 'pc' ? 1.15 : 0.75, -0.1);
   pausa.mesh.visible = true; pintarPausa();
   entrada.verMandos(true);
 }
@@ -219,7 +220,8 @@ function fallo(texto, e) {
 async function entrar(modo) {
   A.modo = modo;
   $('portada').hidden = true;
-  await audio.reanudar();
+  audio.reanudar();   // sin await: sin gesto del usuario la promesa no se resuelve nunca
+  addEventListener('pointerdown', () => audio.reanudar());
   if (modo !== 'pc') {
     const tipo = modo === 'ar' ? 'immersive-ar' : 'immersive-vr';
     const sesion = await navigator.xr.requestSession(tipo, {

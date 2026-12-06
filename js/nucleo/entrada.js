@@ -86,11 +86,11 @@ export class Entrada {
     this.renderer = renderer; this.escena = escena; this.camara = camara;
     this.izq = new Mano('izq'); this.der = new Mano('der');
     this.manos = [this.izq, this.der];
-    this.teclas = new Set(); this.teclasAntes = new Set();
+    this.teclas = new Set(); this.teclasAntes = new Set(); this.pulsosTecla = new Set();
     this.modo = 'pc';
     this.t = 0;
     // PC: ratón
-    this.raton = new THREE.Vector2(0, 0); this.profundidad = 0.55; this.botonesRaton = 0;
+    this.raton = new THREE.Vector2(0, 0); this.profundidad = 0.55; this.botonesRaton = 0; this.pulsosRaton = 0;   // pulsos: clics más cortos que un fotograma
     this.rayoRaton = new THREE.Raycaster();
     const fabrica = new XRControllerModelFactory();
     this._modelos = [];
@@ -107,12 +107,12 @@ export class Entrada {
     this._xrGrips = [renderer.xr.getControllerGrip(0), renderer.xr.getControllerGrip(1)];
     this._xrRays = [renderer.xr.getController(0), renderer.xr.getController(1)];
     for (const m of this.manos) escena.add(m.grip, m.rayo);
-    addEventListener('keydown', e => { this.teclas.add(e.code); if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); });
+    addEventListener('keydown', e => { this.teclas.add(e.code); this.pulsosTecla.add(e.code); if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); });
     addEventListener('keyup', e => this.teclas.delete(e.code));
     addEventListener('blur', () => this.teclas.clear());
     const lienzo = renderer.domElement;
     lienzo.addEventListener('pointermove', e => { this.raton.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
-    lienzo.addEventListener('pointerdown', e => { this.botonesRaton = e.buttons; });
+    lienzo.addEventListener('pointerdown', e => { this.botonesRaton = e.buttons; this.pulsosRaton |= e.buttons; });
     lienzo.addEventListener('pointerup', e => { this.botonesRaton = e.buttons; });
     lienzo.addEventListener('contextmenu', e => e.preventDefault());
     lienzo.addEventListener('wheel', e => { this.profundidad = THREE.MathUtils.clamp(this.profundidad - e.deltaY * 0.0006, 0.25, 3); }, { passive: true });
@@ -127,8 +127,8 @@ export class Entrada {
     for (const m of this.manos) if (m._i === i) { m.conectada = false; m.fuente = null; m._i = undefined; }
   }
 
-  tecla(code) { return this.teclas.has(code); }
-  teclaPulsada(code) { return this.teclas.has(code) && !this.teclasAntes.has(code); }
+  tecla(code) { return this.teclas.has(code) || this.pulsosTecla.has(code); }
+  teclaPulsada(code) { return this.tecla(code) && !this.teclasAntes.has(code); }
 
   /** Muestra u oculta los modelos de los mandos (los juegos los cambian por palas, guantes, etc.). */
   verMandos(visible) { for (const m of this._modelos) m.visible = visible; }
@@ -148,7 +148,7 @@ export class Entrada {
       m._muestra(t);
     }
   }
-  finFotograma() { this.teclasAntes = new Set(this.teclas); }
+  finFotograma() { this.teclasAntes = new Set(this.teclas); this.pulsosTecla.clear(); }
 
   _leerXR() {
     for (const m of this.manos) {
@@ -184,8 +184,9 @@ export class Entrada {
     izq.quat.copy(cam.quaternion);
     izq.rayo.position.copy(izq.pos); izq.rayo.quaternion.copy(izq.quat); izq.rayo.updateMatrixWorld(true);
     const set = (m, b, v) => { m.valor[b] = v ? 1 : 0; m.ahora[b] = !!v; };
-    set(der, 'gatillo', this.botonesRaton & 1);
-    set(der, 'agarre', this.botonesRaton & 2);
+    const b = this.botonesRaton | this.pulsosRaton; this.pulsosRaton = 0;
+    set(der, 'gatillo', b & 1);
+    set(der, 'agarre', b & 2);
     set(der, 'a', this.tecla('Space'));
     set(der, 'b', this.tecla('KeyB'));
     set(izq, 'gatillo', this.tecla('KeyQ'));
