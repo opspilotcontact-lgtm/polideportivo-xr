@@ -164,6 +164,8 @@ export function crearPiel(op) {
   const lienzoCara = lienzo(S, S), lienzoTorso = lienzo(ST, ST);
   const texCara = new THREE.CanvasTexture(lienzoCara); texCara.colorSpace = THREE.SRGBColorSpace; texCara.anisotropy = 8;
   const texTorso = new THREE.CanvasTexture(lienzoTorso); texTorso.colorSpace = THREE.SRGBColorSpace;
+  const lienzoCuello = lienzo(128, 128);
+  const texCuello = new THREE.CanvasTexture(lienzoCuello); texCuello.colorSpace = THREE.SRGBColorSpace;
   const texCuerpo = new THREE.CanvasTexture(pielMoteada(256, op.piel, 21)); texCuerpo.colorSpace = THREE.SRGBColorSpace;
   texCuerpo.wrapS = texCuerpo.wrapT = THREE.RepeatWrapping;
   const comun = {
@@ -173,19 +175,22 @@ export function crearPiel(op) {
   const matCara = new THREE.MeshPhysicalMaterial({ ...comun, map: texCara });
   const matTorso = new THREE.MeshPhysicalMaterial({ ...comun, map: texTorso });
   const matPiel = new THREE.MeshPhysicalMaterial({ ...comun, map: texCuerpo });
+  const matCuello = new THREE.MeshPhysicalMaterial({ ...comun, map: texCuello });
   const piel = {
-    matCara, matTorso, matPiel, texCara, texTorso, lienzoCara, lienzoTorso,
-    baseCara: null, baseTorso: null, op: { ...op },
+    matCara, matTorso, matPiel, matCuello, texCara, texTorso, texCuello, lienzoCara, lienzoTorso, lienzoCuello,
+    baseCara: null, baseTorso: null, baseCuello: null, op: { ...op },
     rehacer(nuevo) {
       this.op = { ...nuevo };
       this.baseCara = pintarCaraBase(this.op);
       this.baseTorso = pintarTorsoBase(this.op);
+      this.baseCuello = pielMoteada(128, this.op.piel, 33);
+      lienzoCuello.getContext('2d').drawImage(this.baseCuello, 0, 0); texCuello.needsUpdate = true;
       const c = pielMoteada(256, this.op.piel, 21);
       texCuerpo.image = c; texCuerpo.needsUpdate = true;
     },
     /** Brillo de sudor 0..1 */
     sudor(s) {
-      for (const m of [matCara, matTorso, matPiel]) { m.clearcoat = 0.05 + 0.75 * s; m.clearcoatRoughness = 0.32 - 0.2 * s; m.roughness = 0.56 - 0.14 * s; }
+      for (const m of [matCara, matTorso, matPiel, matCuello]) { m.clearcoat = 0.05 + 0.75 * s; m.clearcoatRoughness = 0.32 - 0.2 * s; m.roughness = 0.56 - 0.14 * s; }
     },
   };
   piel.rehacer(op);
@@ -204,10 +209,14 @@ export class DanosCara {
     this.manchas = [];     // {fx, fy, ang, l, a}
     this.nariz = { sangra: 0, rastros: [] };
     this.marcas = [];      // torso: {u, v, s, t0}
+    this.cuello = [];      // regueros del cuello: {u, largo, max, ancho}
+    this.pecho = [];       // regueros del pecho: {pts:[[u,v]], largo, max, ancho}
+    this.gotasPecho = [];  // salpicaduras en el pecho: {u, v, r, a}
     this.sucio = true; this.ultimo = -1; this.ultimoEnvejecer = 0;
     this.sangre = true;
+    this.gore = 1;         // 0 sin sangre · 1 moderado · 1.8 intenso
   }
-  reiniciar() { this.moratones = []; this.cortes = []; this.manchas = []; this.nariz = { sangra: 0, rastros: [] }; this.marcas = []; this.sucio = true; }
+  reiniciar() { this.moratones = []; this.cortes = []; this.manchas = []; this.nariz = { sangra: 0, rastros: [] }; this.marcas = []; this.cuello = []; this.pecho = []; this.gotasPecho = []; this.sucio = true; }
 
   golpe(fx, fy, intensidad, t) {
     // fusiona con un moratón cercano
@@ -229,7 +238,8 @@ export class DanosCara {
   /** Abre (o agranda) un corte. Devuelve el corte. */
   corte(fx, fy, sev, t, ang = null) {
     let c = this.cortes.find(k => Math.hypot(k.fx - fx, k.fy - fy) < 0.08);
-    if (c) { c.sev = Math.min(1.5, c.sev + sev * 0.6); c.sangra = Math.min(2.5, c.sangra + sev); c.largo = Math.min(0.12, c.largo + 0.01); }
+    // un corte que vuelve a recibir se abre más (y sangra más cuanto más gore)
+    if (c) { c.sev = Math.min(2.2, c.sev + sev * 0.6); c.sangra = Math.min(2.5 * this.gore + 0.5, c.sangra + sev * this.gore); c.largo = Math.min(0.16, c.largo + 0.012 + 0.008 * sev); }
     else {
       c = { fx, fy, ang: ang ?? (Math.random() - 0.5) * 0.8, largo: 0.04 + 0.03 * sev, sev, t0: t, sangra: 0.6 + sev, rastros: [] };
       this.cortes.push(c);
@@ -239,8 +249,9 @@ export class DanosCara {
     return c;
   }
   sangradoNasal(intensidad) {
-    this.nariz.sangra = Math.min(2, this.nariz.sangra + intensidad);
-    if (this.sangre && this.nariz.rastros.length < 3) for (const s of [1, -1]) if (Math.random() < 0.7) this._rastro(this.nariz.rastros, s * 0.066, -0.31, 0.35);
+    this.nariz.sangra = Math.min(1 + 1.4 * this.gore, this.nariz.sangra + intensidad * Math.max(0.5, this.gore));
+    const max = this.gore > 1.2 ? 5 : 3;
+    if (this.sangre && this.nariz.rastros.length < max) for (const s of [1, -1]) if (Math.random() < 0.7) this._rastro(this.nariz.rastros, s * (0.05 + Math.random() * 0.03), -0.31, 0.35 + 0.25 * Math.min(1, this.nariz.sangra / 2));
     this.sucio = true;
   }
   mancha(fx, fy, ang, l) {
@@ -256,17 +267,45 @@ export class DanosCara {
     this.sucio = true;
   }
   _rastro(lista, fx, fy, max) {
-    // reguero que baja por la cara con pequeñas desviaciones
+    // reguero que baja por la cara con pequeñas desviaciones; si llega a la barbilla, sigue por el cuello y el pecho
     const pts = []; let x = fx, y = fy;
-    for (let i = 0; i < 40; i++) { pts.push([x, y]); y -= 0.02; x += (Math.random() - 0.5) * 0.012 - x * 0.01; }
-    lista.push({ pts, largo: 0, max: Math.min(0.8, max), ancho: 2 + Math.random() * 2 });
+    for (let i = 0; i < 60; i++) { pts.push([x, y]); y -= 0.02; x += (Math.random() - 0.5) * 0.012 - x * 0.01; if (y < -0.97) break; }
+    const hasta = Math.min(pts.length * 0.02, Math.min(1.2, max * (0.8 + 0.4 * this.gore)));
+    lista.push({ pts, largo: 0, max: hasta, ancho: 2 + Math.random() * 2 * Math.min(1.5, this.gore), barbilla: pts[pts.length - 1][1] < -0.9 && hasta >= pts.length * 0.02 - 0.03 });
     if (lista.length > 6) lista.shift();
+  }
+  /** La sangre que llega a la barbilla sigue por el cuello y el pecho. lado: fx de la gota. */
+  _chorreo(fx) {
+    if (!this.sangre || this.gore <= 0) return;
+    const s = fx >= 0 ? 1 : -1;
+    if (this.cuello.length < 6) this.cuello.push({ u: s > 0 ? 0.01 + Math.random() * 0.08 : 0.91 + Math.random() * 0.08, largo: 0, max: 0.7 + Math.random() * 0.3, ancho: 1.5 + Math.random() * 1.8 });
+    if (this.pecho.length < 10) {
+      const pts = []; let u = 0.5 + s * (0.01 + Math.random() * 0.05), v = 0.99;
+      for (let i = 0; i < 40; i++) { pts.push([u, v]); v -= 0.02; u += (Math.random() - 0.5) * 0.006 + (0.5 - u) * 0.01; }
+      this.pecho.push({ pts, largo: 0, max: 0.25 + Math.random() * 0.35 * this.gore, ancho: 2.5 + Math.random() * 3, retraso: 0.9 });
+    }
+    this.sucio = true;
+  }
+  /** Salpicaduras de sangre en el pecho del rival (golpes sobre zonas cortadas). */
+  salpicarPecho(n = 4) {
+    if (!this.sangre || this.gore <= 0) return;
+    for (let i = 0; i < n; i++) this.gotasPecho.push({ u: 0.5 + (Math.random() - 0.5) * 0.25, v: 0.62 + Math.random() * 0.35, r: 1 + Math.random() * 3.5, e: 0.8 + Math.random() * 0.6, a: 0.6 + Math.random() * 0.35 });
+    while (this.gotasPecho.length > 120) this.gotasPecho.shift();
+    this.sucio = true;
   }
   /** Avanza el sangrado (crece la longitud de los regueros). */
   actualizar(dt, t) {
-    const avanza = (lista, ritmo) => { for (const r of lista) if (r.largo < r.max && ritmo > 0) { r.largo = Math.min(r.max, r.largo + dt * 0.05 * ritmo); this.sucio = true; } };
+    const avanza = (lista, ritmo) => {
+      for (const r of lista) if (r.largo < r.max && ritmo > 0) {
+        r.largo = Math.min(r.max, r.largo + dt * 0.05 * ritmo * (0.6 + 0.4 * this.gore)); this.sucio = true;
+        if (r.barbilla && r.largo >= r.max - 1e-3 && !r.cayo) { r.cayo = true; this._chorreo(r.pts[0][0]); }
+      }
+    };
     for (const c of this.cortes) { avanza(c.rastros, c.sangra); c.sangra = Math.max(0, c.sangra - dt * 0.004); }
     avanza(this.nariz.rastros, this.nariz.sangra); this.nariz.sangra = Math.max(0, this.nariz.sangra - dt * 0.01);
+    const flujo = 0.2 + Math.min(2, this.nariz.sangra + this.cortes.reduce((m, c) => m + c.sangra, 0) * 0.5);
+    for (const r of this.cuello) if (r.largo < r.max) { r.largo = Math.min(r.max, r.largo + dt * 0.25 * flujo); this.sucio = true; }
+    for (const r of this.pecho) { if (r.retraso > 0) { r.retraso -= dt * flujo; continue; } if (r.largo < r.max) { r.largo = Math.min(r.max, r.largo + dt * 0.04 * flujo); this.sucio = true; } }
     if (t - this.ultimoEnvejecer > 2) { this.ultimoEnvejecer = t; if (this.moratones.length || this.marcas.length) this.sucio = true; }
     if (this.sucio && t - this.ultimo > 0.16) { this.repintar(t); this.ultimo = t; this.sucio = false; }
   }
@@ -274,6 +313,7 @@ export class DanosCara {
   limpiar() {
     for (const c of this.cortes) { c.rastros = []; c.sangra *= 0.35; }
     this.nariz.rastros = []; this.nariz.sangra *= 0.3; this.manchas = [];
+    this.cuello = []; this.pecho = []; this.gotasPecho = this.gotasPecho.filter(() => Math.random() < 0.25);   // el pecho queda algo manchado
     this.sucio = true;
   }
 
@@ -298,11 +338,15 @@ export class DanosCara {
       const [cx, cy] = pxCara(c.fx, c.fy), [kx] = escala(c.fx, c.fy);
       const l = c.largo * kx;
       x.save(); x.translate(cx, cy); x.rotate(c.ang);
+      // labios de la herida hinchados y enrojecidos, carne abierta y el hueco oscuro con brillo húmedo
+      const ab = 1.2 + 2.2 * c.sev * (this.sangre ? Math.min(1.4, 0.7 + 0.4 * this.gore) : 0.6);
       x.globalCompositeOperation = 'multiply';
-      x.fillStyle = 'rgba(200,80,80,0.6)'; x.beginPath(); x.ellipse(0, 0, l * 0.65, 4 + 3 * c.sev, 0, 0, Math.PI * 2); x.fill();
+      x.fillStyle = 'rgba(205,85,85,0.65)'; x.beginPath(); x.ellipse(0, 0, l * 0.7, 5 + 4 * c.sev, 0, 0, Math.PI * 2); x.fill();
       x.globalCompositeOperation = 'source-over';
-      x.fillStyle = this.sangre ? 'rgba(85,4,10,0.95)' : 'rgba(110,40,45,0.9)';
-      x.beginPath(); x.ellipse(0, 0, l / 2, 1.2 + 1.6 * c.sev, 0, 0, Math.PI * 2); x.fill();
+      if (this.sangre) { x.fillStyle = 'rgba(190,70,80,0.9)'; x.beginPath(); x.ellipse(0, 0, l * 0.53, ab + 1.5, 0, 0, Math.PI * 2); x.fill(); }
+      x.fillStyle = this.sangre ? 'rgba(70,2,8,0.97)' : 'rgba(110,40,45,0.9)';
+      x.beginPath(); x.ellipse(0, 0, l / 2, ab, 0, 0, Math.PI * 2); x.fill();
+      if (this.sangre) { x.strokeStyle = 'rgba(255,170,170,0.35)'; x.lineWidth = 1; x.beginPath(); x.moveTo(-l * 0.35, -ab * 0.4); x.lineTo(l * 0.3, -ab * 0.5); x.stroke(); }
       x.restore();
     }
     // regueros de sangre
@@ -344,7 +388,39 @@ export class DanosCara {
           y.fillStyle = g; y.beginPath(); y.arc(cx, cy, r, 0, Math.PI * 2); y.fill();
         }
       }
+      // sangre en el pecho: regueros desde el cuello y salpicaduras
+      y.globalCompositeOperation = 'source-over';
+      if (this.sangre) {
+        y.lineCap = 'round'; y.lineJoin = 'round';
+        for (const r of this.pecho) {
+          const n = Math.floor(r.largo / 0.02); if (n < 1) continue;
+          y.strokeStyle = 'rgba(110,2,10,0.85)'; y.lineWidth = r.ancho; y.beginPath();
+          for (let i = 0; i <= Math.min(n, r.pts.length - 1); i++) { const [u, v] = r.pts[i]; if (i) y.lineTo(u * ST, (1 - v) * ST); else y.moveTo(u * ST, (1 - v) * ST); }
+          y.stroke();
+          const [u, v] = r.pts[Math.min(n, r.pts.length - 1)]; y.fillStyle = 'rgba(100,0,8,0.9)'; y.beginPath(); y.ellipse(u * ST, (1 - v) * ST + 1, r.ancho * 0.8, r.ancho * 1.2, 0, 0, Math.PI * 2); y.fill();
+        }
+        for (const g of this.gotasPecho) { y.fillStyle = `rgba(115,4,12,${g.a})`; y.beginPath(); y.ellipse(g.u * ST, (1 - g.v) * ST, g.r, g.r * g.e, 0, 0, Math.PI * 2); y.fill(); }
+      }
       p.texTorso.needsUpdate = true;
+    }
+    // cuello
+    if (p.baseCuello) {
+      const z = p.lienzoCuello.getContext('2d'), N = p.lienzoCuello.width;
+      z.drawImage(p.baseCuello, 0, 0);
+      if (this.sangre) {
+        z.lineCap = 'round'; z.strokeStyle = 'rgba(105,2,10,0.85)';
+        for (const r of this.cuello) {
+          const h = r.largo * N;
+          for (const off of [0, N, -N]) {
+            const x0 = r.u * N + off; if (x0 < -10 || x0 > N + 10) continue;
+            z.lineWidth = r.ancho; z.beginPath(); z.moveTo(x0, 0);
+            for (let y = 6; y <= h; y += 6) z.lineTo(x0 + Math.sin(y * 0.13 + r.u * 40) * 0.6, y);
+            z.stroke();
+            z.fillStyle = 'rgba(95,0,6,0.9)'; z.beginPath(); z.ellipse(x0, h, r.ancho * 0.8, r.ancho * 1.2, 0, 0, Math.PI * 2); z.fill();
+          }
+        }
+      }
+      p.texCuello.needsUpdate = true;
     }
   }
 }

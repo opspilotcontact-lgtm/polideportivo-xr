@@ -16,6 +16,15 @@ const FORMATOS = { '3x60': [3, 60], '3x120': [3, 120], '3x180': [3, 180], '6x180
 const R_GUANTE = 0.06;                                   // radio de colisión del guante
 const CENTRO_GUANTE = new THREE.Vector3(0, 0.006, -0.05); // en el espacio del guante
 const DESCANSO = 30;
+// Agarre por defecto del guante (mano DERECHA; la izquierda va en espejo), en el gripSpace de WebXR:
+// −Z a lo largo del mango hacia el pulgar, +X sale del dorso, y por tanto +Y apunta hacia el antebrazo
+// (los nudillos quedan hacia −Y). El mango de la Quest va inclinado ~35° hacia delante respecto a la
+// perpendicular del antebrazo, así que la dirección del golpe en el grip es F = (0, −cos35°, −sin35°) y
+// el «arriba» del puño (lado del pulgar) es U = (0, sin35°, −cos35°). El guante (−Z golpe, +Y dorso,
+// −X pulgar) se lleva a esos ejes con Euler YXZ = (−55°, 0°, −90°). El desplazamiento centra el puño
+// cerrado (unos 3 cm detrás de la cara de golpeo) en el origen del grip, que es el centro de los dedos.
+const INCLINACION_MANGO = 35;
+const AGARRE_GUANTE = { rot: [-(90 - INCLINACION_MANGO), 0, -90], pos: [0.004, 0.025, 0.017] };
 
 export default {
   id: 'boxeo',
@@ -30,15 +39,17 @@ export default {
     { id: 'complexion', nombre: 'Complexión', tipo: 'opcion', opciones: [{ v: 'ligero', n: 'Ligero' }, { v: 'medio', n: 'Medio' }, { v: 'pesado', n: 'Pesado' }], def: 'medio' },
     { id: 'guantes', nombre: 'Tus guantes', tipo: 'color', opciones: ['#b3121b', '#1d3f9c', '#141414', '#e8e4da', '#c9961a', '#1f7a3a'], def: '#b3121b' },
     { id: 'formato', nombre: 'Asaltos', tipo: 'opcion', opciones: [{ v: '3x60', n: '3 × 1 min' }, { v: '3x120', n: '3 × 2 min' }, { v: '3x180', n: '3 × 3 min' }, { v: '6x180', n: '6 × 3 min' }], def: '3x120' },
-    { id: 'sangre', nombre: 'Sangre', tipo: 'si', def: true },
+    { id: 'sangre', nombre: 'Sangre', tipo: 'opcion', opciones: [{ v: 'no', n: 'No' }, { v: 'moderado', n: 'Moderada' }, { v: 'intenso', n: 'Intensa' }], def: 'moderado' },
   ],
   async crear(ctx) { const j = new Boxeo(ctx); await j.iniciar(); return j; },
 };
 
+/** Nivel de gore: 0 sin sangre · 1 moderado · 1.8 intenso (acepta el antiguo sí/no). */
+export function nivelGore(v) { return v === 'intenso' ? 1.8 : v === 'no' || v === false ? 0 : 1; }
 function colorPelo(piel) { return piel === TONOS[0] ? '#4a2e1c' : piel === TONOS[1] ? '#2a1c14' : '#120d0b'; }
 function opRival(o) {
   return { piel: o.piel, pelo: o.pelo, colorPelo: colorPelo(o.piel), barba: o.barba, complexion: o.complexion,
-    calzon: o.guantes === '#1d3f9c' ? '#8e1a22' : '#1d3f9c', guantes: o.guantes === '#1d3f9c' || o.guantes === '#141414' ? '#a3161f' : '#183a8f', protector: '#2b78c9', sangre: o.sangre };
+    calzon: o.guantes === '#1d3f9c' ? '#8e1a22' : '#1d3f9c', guantes: o.guantes === '#1d3f9c' || o.guantes === '#141414' ? '#a3161f' : '#183a8f', protector: '#2b78c9', sangre: nivelGore(o.sangre) > 0, gore: nivelGore(o.sangre) };
 }
 
 class Boxeo {
@@ -79,16 +90,17 @@ class Boxeo {
       this.receptor = entorno.receptorSombras(4, 4, 0.4);
       raiz.add(this.receptor);
     }
-    this.sangre = new Sangre(raiz); this.sangre.activa = this.op.sangre;
+    this.sangre = new Sangre(raiz); this.sangre.activa = this.gore > 0;
     // rival
     this._crearRival();
-    // guantes del jugador
+    // guantes del jugador: cuelgan del agarre (ajustable desde la pausa). Ver AGARRE_GUANTE y NOTAS.md.
+    this.ag = this.ctx.agarre('guante', AGARRE_GUANTE, 'Guantes');
     this.jug = {
       salud: 100, aguante: 100, conciencia: 100, puntos: 0,
       manos: ['izq', 'der'].map(lado => {
-        const g = crearGuante({ color: this.op.guantes, pulgar: lado === 'der' ? -1 : 1 });
-        raiz.add(g.grupo);
-        return { lado, g, pos: new THREE.Vector3(), pre: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), enfriar: 0, dentro: false, lanzando: false, primera: true, pcPrev: new THREE.Vector3() };
+        const g = crearGuante({ color: this.op.guantes, pulgar: lado === 'der' ? -1 : 1, jugador: true });
+        if (modo === 'pc') raiz.add(g.grupo); else this.ag.grupo(this.ctx.entrada[lado]).add(g.grupo);
+        return { lado, g, pos: new THREE.Vector3(), pre: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), enfriar: 0, dentro: false, lanzando: false, primera: true, pcPrev: new THREE.Vector3(), tipo: 'recto' };
       }),
       cabeza: new THREE.Vector3(), cuerpo: new THREE.Vector3(),
     };
@@ -123,11 +135,24 @@ class Boxeo {
       a.sonar('resoplido', { en: this.R.alturaCabeza(), volumen: 0.35 + 0.3 * Math.random(), tono: 0.9 + Math.random() * 0.25 });
       a.sonar('aire', { en: this.R.brazos[g.def.lado].centro, volumen: 0.25, tono: 1.2 });
     };
-    this.ia.eventos.caer = (v) => {
-      a.sonar('lona', { en: this.R.base.position, volumen: 1, tono: 0.95 });
+    this.ia.eventos.caer = (tipo) => {
+      const suave = tipo === 'rodillas' || tipo === 'cuerdas';
+      a.sonar('lona', { en: this.R.base.position, volumen: suave ? 0.6 : 1, tono: suave ? 1.15 : 0.95 });
       this.ctx.entrada.izq.vibrar(0.3, 80); this.ctx.entrada.der.vibrar(0.3, 80);
       if (this.publico) a.sonar('ovacion', { volumen: 0.8 });
-      void v;
+    };
+    // derribo (también el diferido del hígado): empieza la cuenta
+    this.ia.eventos.derribo = () => { if (this.estado === 'asalto') this._empezarCuenta('rival'); };
+    this.ia.eventos.separar = () => this._decir('break');
+    this.ia.eventos.dolor = (zona, f, tipo) => {
+      if (this.t - (this._ultDolor || 0) < 0.22) return;
+      this._ultDolor = this.t;
+      const en = this.R.alturaCabeza();
+      if (zona === 'cabeza') { if (f > 0.2) a.sonar('quejido' + Math.floor(Math.random() * 4), { en, volumen: Math.min(1, 0.3 + f * 0.6), tono: 0.92 + Math.random() * 0.16 }); }
+      else {
+        a.sonar('expira' + Math.floor(Math.random() * 2), { en, volumen: Math.min(1, 0.4 + f * 0.5), tono: 0.95 + Math.random() * 0.1 });
+        if (zona === 'higado' && f > 0.4) setTimeout(() => a.sonar('gemido', { en: this.R.alturaCabeza(), volumen: Math.min(1, 0.35 + f * 0.4), tono: 0.95 + Math.random() * 0.1 }), 260);
+      }
     };
   }
 
@@ -156,7 +181,8 @@ class Boxeo {
     this.tarjeta = []; this.puntosAsalto = { j: 0, r: 0 }; this.resultado = null;
     const ia = this.ia;
     ia.salud = 100; ia.aguante = 100; ia.conciencia = 100; ia.caidas = 0; ia.caidasAsalto = 0; ia.sudor = 0.05; ia.estado = 'quieto';
-    ia.golpe = null; ia.cola = []; ia.reaccion = null; this.R.pose.caida = 0; this.R.pose.flojo = 0;
+    ia.golpe = null; ia.cola = []; ia.reiniciarPose(); this._ocultarCuenta?.();
+    for (const m of this.jug?.manos || []) m.g.limpiar();
     this.R.hinchazon.fill(0); this.R.hinchazonObj.fill(0); this.R.danos.reiniciar(); this.sangre.limpiar();
     this.cortes = [];
     Object.assign(this.jug, { salud: 100, aguante: 100, conciencia: 100, caidas: 0 });
@@ -166,6 +192,7 @@ class Boxeo {
     if (this.ctx.modo === 'ar') { pos = this.centro.clone(); this.ia.radio = 1.4; }
     else { pos = new THREE.Vector3(jugPos.x, 0, jugPos.z - 1.0); this.ia.radio = this.ring.medida / 2 - 0.45; }
     this.ia.centro.copy(this.centro);
+    this.ia.ring = this.ring ? { centro: this.centro.clone(), medio: this.ring.medida / 2 } : null;
     this.sangre.ySuelo = this.centro.y;
     const a = this._w.copy(jugPos).sub(pos);
     ia.colocar(pos, Math.atan2(a.x, a.z));
@@ -273,6 +300,7 @@ class Boxeo {
   }
 
   // ---------------- jugador ----------------
+  get gore() { return nivelGore(this.op.sangre); }
   _cabezaJugador(out) { return this.pc?.vista ? out.copy(this.pc.base) : this.ctx.camara.getWorldPosition(out); }
 
   _actualizarGuantes(dt) {
@@ -281,11 +309,13 @@ class Boxeo {
       const mano = e[m.lado];
       m.pre.copy(m.pos);
       if (!pc) {
-        m.quat.copy(mano.quat);
-        m.g.grupo.position.copy(mano.pos); m.g.grupo.quaternion.copy(mano.quat);
-        m.pos.copy(CENTRO_GUANTE).applyQuaternion(mano.quat).add(mano.pos);
+        // el guante cuelga de ag.grupo(mano): su matriz de mundo ya lleva el ajuste del agarre
+        const g = m.g.grupo;
+        g.position.set(0, 0, 0); g.updateMatrixWorld(true);
+        g.matrixWorld.decompose(this._v, m.quat, this._w);
+        m.pos.copy(CENTRO_GUANTE).applyMatrix4(g.matrixWorld);
         mano.velocidadEn(m.pos, m.vel);
-        m.g.grupo.visible = mano.conectada;
+        g.visible = mano.conectada;
       } else this._guantePC(m, dt, cam);
       if (m.primera) { m.pre.copy(m.pos); m.primera = false; }
       m.enfriar = Math.max(0, m.enfriar - dt);
@@ -315,21 +345,30 @@ class Boxeo {
     }
     const g0 = guardia.clone().applyQuaternion(cam.quaternion).add(ojo);
     let p = g0;
-    const q = cam.quaternion.clone();
+    // mano virtual: antebrazo F y lado del pulgar U (en la cámara); guardia con el pulgar arriba-dentro
+    const F = new THREE.Vector3(-lado * 0.12, 0.22, -1), U = new THREE.Vector3(-lado * Math.sin(0.45), Math.cos(0.45), 0);
     const g = gp[m.lado];
     if (g) {
       g.t += dt;
       const fin = blanco.clone().addScaledVector(dir, 0.12);
+      let k = 0;
       if (g.t < g.ida) {
-        const k = g.t / g.ida, s = 1 - (1 - k) ** 2;
+        k = g.t / g.ida; const s = 1 - (1 - k) ** 2;
         if (g.tipo === 'recto') p = g0.clone().lerp(fin, s);
         else { const c = g0.clone().lerp(fin, 0.5).add(new THREE.Vector3(lado * 0.35, 0.05, 0.1).applyQuaternion(cam.quaternion)); p = bez(g0, c, fin, s); }
-      } else if (g.t < g.ida + g.vuelta) { const k = (g.t - g.ida) / g.vuelta; p = fin.clone().lerp(g0, k * k * (3 - 2 * k)); }
+      } else if (g.t < g.ida + g.vuelta) { k = 1 - (g.t - g.ida) / g.vuelta; p = fin.clone().lerp(g0, 1 - k * k * (3 - 2 * k)); }
       else gp[m.lado] = null;
-      if (g.tipo === 'gancho') q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), lado * 1.2));
+      const s = k * k * (3 - 2 * k);
+      if (g.tipo === 'recto') { F.lerp(dir.clone().applyQuaternion(cam.quaternion.clone().invert()), s); U.lerp(new THREE.Vector3(-lado, 0, 0), s * 0.9); }   // el directo gira el puño (palma abajo)
+      else { F.lerp(new THREE.Vector3(-lado, 0.05, -0.35), s); U.lerp(new THREE.Vector3(0, 1, 0.1), s); }                                                 // gancho: antebrazo cruzado, puño vertical
     }
-    m.g.grupo.position.copy(p).sub(CENTRO_GUANTE.clone().applyQuaternion(q));
-    m.g.grupo.quaternion.copy(q);
+    const qGrip = gripVirtual(F.applyQuaternion(cam.quaternion), U.applyQuaternion(cam.quaternion));
+    const A = this.ag.matriz(m.lado);
+    const cLoc = CENTRO_GUANTE.clone().applyMatrix4(A).applyQuaternion(qGrip);
+    const M = new THREE.Matrix4().compose(p.clone().sub(cLoc), qGrip, new THREE.Vector3(1, 1, 1)).multiply(A);
+    if (this.ctx.raiz.parent) M.premultiply(this.ctx.raiz.matrixWorld.clone().invert());
+    M.decompose(m.g.grupo.position, m.g.grupo.quaternion, this._w);
+    m.quat.copy(m.g.grupo.quaternion);
     m.pos.copy(p);
     const v = this._v.subVectors(m.pos, m.pcPrev).divideScalar(Math.max(1e-3, dt));
     m.vel.lerp(v, 0.7); m.pcPrev.copy(m.pos);
@@ -402,10 +441,15 @@ class Boxeo {
     if (res.tipo === 'bloqueo') {
       vImp = vForzada ?? m.vel.length();
       if (vImp < 1) return;
-      a.sonar('bloqueo', { en: res.punto, volumen: Math.min(1, 0.2 + vImp / 8), tono: 0.9 + Math.random() * 0.2 });
+      // golpe parado: sonido sordo, los guantes ceden algo, la cabeza apenas se mueve y casi no duele
+      const parada = ia.reaccion?.tipo === 'parada';
+      a.sonar(parada ? 'parada' : 'bloqueoSordo', { en: res.punto, volumen: Math.min(1, 0.3 + vImp / 7), tono: 0.9 + Math.random() * 0.2 });
+      if (!parada && vImp > 4) a.sonar('bloqueo', { en: res.punto, volumen: Math.min(0.5, vImp / 16), tono: 0.8 });
       mano.vibrar(Math.min(1, 0.2 + vImp / 10), 25);
-      ia.bloqueado(m.vel.clone().normalize());
-      R.impulsoPecho(m.vel.clone().normalize().multiplyScalar(vImp * 0.4));
+      const dirB = m.vel.clone().normalize();
+      ia.bloqueado(dirB, vImp, parada ? res.L : null);
+      R.impulsoPecho(dirB.clone().multiplyScalar(vImp * 0.25));
+      R.impulsoCabeza(R.alturaCabeza().add(this._w.set(0, -0.05, 0)), dirB.multiplyScalar(vImp * 0.12));
       this.puntosAsalto.j += 0.3;
       return;
     }
@@ -415,14 +459,16 @@ class Boxeo {
     let D = 1.15 * Math.pow(Math.max(0, vImp - 0.9), 1.3) * cans * (contra ? 1.4 : 1);
     const dir = m.vel.clone().normalize();
     const J = dir.clone().multiplyScalar(2.3 * vImp * 0.55);
+    const tipo = this._tipoGolpe(m.vel, res.tipo);
+    m.tipo = tipo;
     if (res.tipo === 'cabeza') {
       const z = clasificarGolpe(res.local);
       D *= z.zona === 'nuca' ? 0.4 : 1;
       R.impulsoCabeza(res.punto, J);
       a.sonar('cara' + Math.floor(Math.random() * 3), { en: res.punto, volumen: Math.min(1.2, 0.25 + vImp / 7), tono: 1.08 - Math.min(0.25, vImp * 0.025) + Math.random() * 0.08 });
       mano.vibrar(Math.min(1, 0.3 + vImp / 7), Math.round(25 + vImp * 6));
-      ia.recibir(D, z.ko, dir, 'cabeza');
-      this._marcarCara(res.local, z, D, dir);
+      ia.recibir(D, z.ko, dir, 'cabeza', { tipo, zonaCara: z.zona, f: D / 20, punto: res.punto });
+      this._marcarCara(res.local, z, D, dir, m);
       this.puntosAsalto.j += D + 2;
       if (contra && D > 6) this.evento = '¡Contragolpe!';
       if (D > 16 && this.publico) a.sonar('ovacion', { volumen: Math.min(1, D / 30) });
@@ -433,18 +479,25 @@ class Boxeo {
       R.impulsoPecho(J.clone().multiplyScalar(1.6));
       a.sonar('cuerpo' + Math.floor(Math.random() * 2), { en: res.punto, volumen: Math.min(1.2, 0.3 + vImp / 7), tono: 1 + Math.random() * 0.1 });
       mano.vibrar(Math.min(1, 0.35 + vImp / 7), Math.round(30 + vImp * 5));
-      ia.recibir(D * 0.8, 0.15, dir, higado ? 'higado' : 'cuerpo');
+      ia.recibir(D * 0.8, 0.15, dir, higado ? 'higado' : 'cuerpo', { tipo, punto: res.punto });
       const ang = Math.atan2(loc.x, loc.z), u = 0.5 + ang / (2 * Math.PI), v = clamp((loc.y - 0.82) / 0.685, 0, 1);
       R.danos.marcaCuerpo(u, v, D / 14, this.t);
       this.puntosAsalto.j += D * 0.8 + 1;
       if (higado && D > 12) this.evento = 'Al hígado';
     }
     this._pintarMarcador();
-    if (ia.estado === 'caido') { this._empezarCuenta('rival'); }
+  }
+  /** Tipo de golpe por la dirección del guante en el espacio del rival (que mira a +Z). */
+  _tipoGolpe(vel, zona) {
+    const l = vel.clone().applyQuaternion(this.R.base.quaternion.clone().invert());
+    const adelante = Math.max(0, -l.z), lat = Math.abs(l.x), sube = l.y;
+    if (sube > 0.6 * vel.length() && sube > adelante * 0.7) return 'upper';
+    if (lat > adelante * 0.8) return 'gancho';
+    return zona === 'cuerpo' ? 'cuerpo' : 'recto';
   }
 
   /** Daño visible: moratón, hinchazón por zonas, cortes, sangre. */
-  _marcarCara(local, z, D, dir) {
+  _marcarCara(local, z, D, dir, m = null) {
     const R = this.R, dn = R.danos, f = frontal(local);
     dn.golpe(f.fx, f.fy, D / 16, this.t);
     const hinchar = (id, k = 1) => { const i = IDX_ZONA[id]; R.hinchazonObj[i] = Math.min(ZONAS[i].max, R.hinchazonObj[i] + D * 0.00022 * k); };
@@ -462,44 +515,64 @@ class Boxeo {
     }
     // cortes y sangre
     const s = L === 'I' ? 1 : -1;
-    const sangre = this.op.sangre;
+    // el gore progresa con el combate: con el daño acumulado (y el nivel elegido) la piel se abre antes
+    const G = this.gore, desgaste = clamp(1 - this.ia.salud / 100, 0, 1);
+    const umbral = (x) => x * (1.15 - 0.45 * desgaste) / Math.max(0.6, Math.sqrt(G || 1));
+    const prob = (p) => Math.min(0.95, p * (0.7 + 0.6 * desgaste) * (G > 1.2 ? 1.35 : 1));
+    const manoJ = m;
     let corte = null;
     if (z.zona === 'ceja' || z.zona === 'sien') {
       const h = R.hinchazon[IDX_ZONA['ceja' + L]];
-      if (D > 10 && (h > 0.003 || D > 19) && Math.random() < 0.55) corte = dn.corte(s * azar(0.3, 0.5), azar(0.19, 0.25), Math.min(1.2, D / 25), this.t, s * azar(-0.5, 0.1));
-    } else if (z.zona === 'boca' && D > 9 && Math.random() < 0.45) corte = dn.corte(azar(-0.15, 0.15), f.fy > -0.47 ? -0.42 : -0.53, Math.min(1, D / 25), this.t, azar(-0.3, 0.3) + Math.PI / 2);
-    else if (z.zona === 'pomulo' && D > 21 && Math.random() < 0.35) corte = dn.corte(s * 0.48, -0.15, Math.min(1, D / 28), this.t);
-    else if (z.zona === 'nariz' && D > 7) dn.sangradoNasal(D / 20);
-    if (corte && !this.cortes.includes(corte)) { this.cortes.push(corte); this.evento = corte.fy < -0.3 ? 'Labio partido' : 'Corte en la ceja'; }
-    // salpicadura si golpeas encima de una herida que sangra
-    if (sangre) {
+      if (D > umbral(10) && (h > 0.003 || D > umbral(19)) && Math.random() < prob(0.55)) corte = dn.corte(s * azar(0.3, 0.5), azar(0.19, 0.25), Math.min(1.4, D / 25), this.t, s * azar(-0.5, 0.1));
+    } else if (z.zona === 'boca' && D > umbral(9) && Math.random() < prob(0.45)) {
+      corte = dn.corte(azar(-0.15, 0.15), f.fy > -0.47 ? -0.42 : -0.53, Math.min(1.2, D / 25), this.t, azar(-0.3, 0.3) + Math.PI / 2);
+      hinchar(f.fy > -0.47 ? 'labioSup' : 'labioInf', 1.5);   // labio partido: se hincha más
+    }
+    else if (z.zona === 'pomulo' && D > umbral(21) && Math.random() < prob(0.35)) corte = dn.corte(s * 0.48, -0.15, Math.min(1.2, D / 28), this.t);
+    else if (z.zona === 'nariz' && D > umbral(7)) dn.sangradoNasal(D / 20 * (1 + desgaste));
+    // un golpe junto a un corte lo abre aunque no lo clasifique en esa zona
+    for (const c of dn.cortes) if (!corte && Math.hypot(c.fx - f.fx, c.fy - f.fy) < 0.15 && D > umbral(8)) { corte = dn.corte(c.fx, c.fy, D / 40, this.t); }
+    if (corte && !this.cortes.includes(corte)) { this.cortes.push(corte); this.evento = corte.fy < -0.3 ? 'Labio partido' : corte.fy < 0 ? 'Corte en el pómulo' : 'Corte en la ceja'; }
+    // salpicadura si golpeas encima de una herida que sangra: a la lona, a tus guantes y a su pecho
+    if (G > 0) {
       for (const c of dn.cortes) {
         if (Math.hypot(c.fx - f.fx, c.fy - f.fy) < 0.22 && c.sangra > 0.2) {
           const p = puntoCara(c.fx, c.fy, R.cab.forma, new THREE.Vector3()).applyMatrix4(R.cabezaMatriz);
-          this.sangre.emitir(p, dir.clone().multiplyScalar(1.2).add(new THREE.Vector3(0, 0.6, 0)), 3 + Math.floor(D / 5), 1.1);
+          this.sangre.emitir(p, dir.clone().multiplyScalar(1.2).add(new THREE.Vector3(0, 0.6, 0)), Math.round((3 + D / 5) * G), 1.1);
           dn.mancha(c.fx, c.fy, Math.atan2(-dir.y, dir.x) + azar(-0.3, 0.3), 0.6 + D / 30);
+          manoJ?.g.manchar(Math.min(2, (0.5 + c.sangra * 0.5) * G));
+          dn.salpicarPecho(Math.round((2 + D / 6) * G));
           this.ctx.audio.sonar('salpica', { en: p, volumen: 0.4 });
         }
       }
       if (z.zona === 'nariz' && dn.nariz.sangra > 0.5) {
         const p = puntoCara(0, -0.3, R.cab.forma, new THREE.Vector3()).applyMatrix4(R.cabezaMatriz);
-        this.sangre.emitir(p, dir.clone().multiplyScalar(0.8), 2, 0.8);
+        this.sangre.emitir(p, dir.clone().multiplyScalar(0.8), Math.round(2 * G + dn.nariz.sangra), 0.8);
+        manoJ?.g.manchar(0.5 * G);
+        if (G > 1.2) dn.salpicarPecho(2);
       }
     }
   }
 
   /** Goteo de las heridas cada fotograma. */
   _goteo(dt) {
-    if (!this.op.sangre) return;
+    const G = this.gore;
+    if (!G) return;
     const R = this.R, dn = R.danos;
     const gotear = (fx, fy, ritmo) => {
-      if (ritmo <= 0.05 || Math.random() > ritmo * dt * 1.6) return;
+      if (ritmo <= 0.05 || Math.random() > ritmo * dt * 1.6 * G) return;
       // la gota sale por debajo de la herida (la sangre baja por la cara)
       const p = puntoCara(fx * 0.9, Math.max(-0.95, fy - 0.35), R.cab.forma, new THREE.Vector3()).applyMatrix4(R.cabezaMatriz);
       this.sangre.emitir(p, R.cabezaVel.clone().multiplyScalar(0.3).add(new THREE.Vector3(0, -0.2, 0)), 1, 0.9);
     };
     for (const c of dn.cortes) gotear(c.fx, c.fy, c.sangra);
     if (dn.nariz.sangra > 0) gotear(0, -0.5, dn.nariz.sangra * 0.8);
+    // gotas que caen de la barbilla cuando los regueros llegan abajo
+    const barbilla = dn.cortes.reduce((n, c) => n + c.rastros.filter(r => r.cayo).length, 0) + dn.nariz.rastros.filter(r => r.cayo).length;
+    if (barbilla && Math.random() < barbilla * dt * 0.8 * G) {
+      const p = puntoCara(azar(-0.15, 0.15), -0.95, R.cab.forma, new THREE.Vector3()).applyMatrix4(R.cabezaMatriz);
+      this.sangre.emitir(p, R.cabezaVel.clone().multiplyScalar(0.3).add(new THREE.Vector3(0, -0.3, 0)), 1, 1);
+    }
   }
 
   // ---------------- golpes del rival ----------------
@@ -684,8 +757,10 @@ class Boxeo {
       const ax = RX + R_GUANTE * 0.85, ay = RY + R_GUANTE * 0.85, az = RZ + R_GUANTE * 0.85;
       const k = (loc.x / ax) ** 2 + (loc.y / ay) ** 2 + (loc.z / az) ** 2;
       if (k < 1) {
+        // desplaza el guante (en el espacio de su padre: el agarre en XR, la raíz en el PC)
         const fuera = loc.clone().multiplyScalar(1 / Math.sqrt(k)).applyMatrix4(R.cabezaMatriz);
-        m.g.grupo.position.add(fuera.sub(m.pos));
+        const g = m.g.grupo, origen = g.getWorldPosition(new THREE.Vector3()).add(fuera.sub(m.pos));
+        g.position.copy(g.parent.worldToLocal(origen));
       }
     }
   }
@@ -706,7 +781,12 @@ class Boxeo {
       for (const L of ['I', 'D']) { this.R.brazos[L].guante.mat.color.set(o.guantes); this.R.brazos[L].guante.matCierre.color.set(o.guantes).multiplyScalar(0.55); }
       this.R.matCalzon.color.set(o.calzon); this.R.matCalzon.sheenColor.set(o.calzon).lerp(new THREE.Color('#ffffff'), 0.55);
     }
-    if (id === 'sangre') { this.R.danos.sangre = v.sangre; this.sangre.activa = v.sangre; if (!v.sangre) { this.sangre.limpiar(); this.R.danos.limpiar(); } this.R.danos.sucio = true; }
+    if (id === 'sangre') {
+      const G = nivelGore(v.sangre);
+      this.R.danos.sangre = G > 0; this.R.danos.gore = G; this.sangre.activa = G > 0;
+      if (!G) { this.sangre.limpiar(); this.R.danos.limpiar(); for (const m of this.jug.manos) m.g.limpiar(); }
+      this.R.danos.sucio = true;
+    }
     if (id === 'piel' || id === 'pelo' || id === 'barba') {
       const o = opRival(v);
       this.R.piel.rehacer({ piel: o.piel, pelo: o.pelo, colorPelo: o.colorPelo, barba: o.barba });
@@ -724,7 +804,7 @@ class Boxeo {
     this._crearRival();
     // conserva el daño
     this.R.hinchazon = viejo.hinchazon; this.R.hinchazonObj = viejo.hinchazonObj;
-    const d = this.R.danos; Object.assign(d, { moratones: viejo.danos.moratones, cortes: viejo.danos.cortes, manchas: viejo.danos.manchas, nariz: viejo.danos.nariz, marcas: viejo.danos.marcas, sucio: true });
+    const d = this.R.danos; Object.assign(d, { moratones: viejo.danos.moratones, cortes: viejo.danos.cortes, manchas: viejo.danos.manchas, nariz: viejo.danos.nariz, marcas: viejo.danos.marcas, cuello: viejo.danos.cuello, pecho: viejo.danos.pecho, gotasPecho: viejo.danos.gotasPecho, sucio: true });
     this.R.colocar(pos, yaw); this.ia.iniciado = false;
   }
 
@@ -743,14 +823,22 @@ class Boxeo {
     return {
       juego: j,
       get R() { return j.R; }, get ia() { return j.ia; },
-      /** Simula un golpe del jugador en una zona: 'menton', 'ceja', 'ojo', 'pomulo', 'boca', 'nariz', 'frente', 'cuerpo', 'higado'. */
-      golpear(zona = 'menton', v = 6, lado = 'I', mano = 'der') {
+      /**
+       * Simula un golpe del jugador en una zona: 'menton', 'ceja', 'ojo', 'pomulo', 'boca', 'nariz', 'frente', 'cuerpo', 'higado'.
+       * tipo: 'recto' | 'gancho' | 'upper' (cambia la dirección del guante y con ella la reacción).
+       */
+      golpear(zona = 'menton', v = 6, lado = 'I', mano = 'der', tipo = 'recto') {
         const R = j.R, s = lado === 'I' ? 1 : -1;
+        const torcer = (dir) => {
+          if (tipo === 'gancho') dir.multiplyScalar(0.45).add(new THREE.Vector3(-s, 0, 0).applyQuaternion(R.base.quaternion)).normalize();
+          if (tipo === 'upper') dir.multiplyScalar(0.45).add(new THREE.Vector3(0, 1, 0)).normalize();
+          return dir;
+        };
         const sitios = { menton: [0, -0.85], ceja: [s * 0.4, 0.2], ojo: [s * 0.42, -0.02], pomulo: [s * 0.55, -0.15], boca: [s * 0.08, -0.5], nariz: [0, -0.15], frente: [0, 0.5], mandibula: [s * 0.7, -0.55], sien: [s * 0.85, 0.15] };
         const m = j.jug.manos.find(x => x.lado === mano);
         if (zona === 'cuerpo' || zona === 'higado') {
           const p = R.base.localToWorld(new THREE.Vector3(zona === 'higado' ? -0.1 : 0, 1.1, 0.13));
-          const dir = p.clone().sub(j.jug.cabeza).normalize();
+          const dir = torcer(p.clone().sub(j.jug.cabeza).normalize());
           m.vel.copy(dir).multiplyScalar(v);
           j._golpeJugador(m, { tipo: 'cuerpo', punto: p, normal: dir.clone().negate() }, v);
           return;
@@ -759,11 +847,28 @@ class Boxeo {
         const local = puntoCara(fx, fy, R.cab.forma, new THREE.Vector3());
         const punto = local.clone().applyMatrix4(R.cabezaMatriz);
         const nrm = new THREE.Vector3(local.x / (RX * RX), local.y / (RY * RY), local.z / (RZ * RZ)).transformDirection(R.cabezaMatriz);
-        const dir = nrm.clone().negate();
+        const dir = torcer(nrm.clone().negate());
         m.vel.copy(dir).multiplyScalar(v);
         const est = j.estado; if (j.ia.estado === 'pelea') j._golpeJugador(m, { tipo: 'cabeza', local, punto, normal: nrm }, v); else return est;
       },
       estado() { return { estado: j.estado, reloj: j.reloj, asalto: j.asalto, rival: { salud: j.ia.salud, aguante: j.ia.aguante, conciencia: j.ia.conciencia, estado: j.ia.estado, caidas: j.ia.caidas }, jugador: { ...j.jug, manos: undefined }, evento: j.evento, hinchazon: j.R.hinchazon.map(x => +x.toFixed(4)) }; },
+      /** Golpe que choca con su guante (bloqueado). */
+      bloquear(v = 6, L = 'I') { const b = j.R.brazos[L], m = j.jug.manos[1]; m.vel.copy(b.centro).sub(j.jug.cabeza).normalize().multiplyScalar(v); j._golpeJugador(m, { tipo: 'bloqueo', punto: b.centro.clone(), L }, v); },
+      /** Fuerza una defensa: 'alta' | 'codos' | 'parada' | 'esquiva' | 'agacha' | 'atras' | 'retrocede' | 'abrazo'. */
+      defender(tipo = 'alta') {
+        const ia = j.ia, m = j.jug.manos[1];
+        if (tipo === 'abrazo') { ia.reaccion = null; ia._abrazar(); return; }
+        ia.reaccion = { tipo, lado: 1, t: 0, ent: 0.1, dur: 1.5, desde: m, guante: 'I', error: new THREE.Vector3() };
+      },
+      /** Fuerza una caída: 'espaldas' | 'lado' | 'rodillas' | 'cuatro' | 'cuerdas' (cuerdas solo en RV). */
+      caer(tipo = 'espaldas') {
+        const ia = j.ia, dir = new THREE.Vector3(0, 0, -1).applyQuaternion(j.R.base.quaternion);
+        const info = { espaldas: { tipo: 'upper' }, lado: { tipo: 'gancho' }, rodillas: { zona: 'higado' }, cuatro: { zona: 'cuerpo' }, cuerdas: {} }[tipo] || {};
+        if (tipo === 'cuerdas' && !ia.ring) return 'sin ring';
+        const r = Math.random, cc = ia._cercaCuerdas; Math.random = () => (tipo === 'cuatro' ? 0.7 : 0.01); ia._cercaCuerdas = () => tipo === 'cuerdas';
+        try { ia.caer(dir, info); } finally { Math.random = r; ia._cercaCuerdas = cc; }
+        return ia.caidaTipo;
+      },
       empezar() { if (j.estado === 'fin') j.nuevaPelea(); if (j.estado === 'previo') j._empezarAsalto(); },
       quieto(si = true) { j.ia.contraataca = !si; },
       tiempo(seg) { j.reloj = seg; },
@@ -782,5 +887,18 @@ class Boxeo {
   }
 }
 
+/**
+ * Pose del grip que tendría una mano real con el antebrazo hacia F y el lado del pulgar hacia U (mundo),
+ * según los ejes del gripSpace (+X dorso de la derecha / palma de la izquierda, −Z pulgar, +Y hacia el
+ * brazo) y con el mango inclinado INCLINACION_MANGO hacia delante. Vale para las dos manos: X = F × U.
+ */
+function gripVirtual(F, U) {
+  const f = F.clone().normalize(), u = U.clone().addScaledVector(f, -U.dot(f)).normalize();
+  const a = THREE.MathUtils.degToRad(INCLINACION_MANGO);
+  const x = new THREE.Vector3().crossVectors(f, u).normalize();
+  const z = u.clone().multiplyScalar(-Math.cos(a)).addScaledVector(f, -Math.sin(a)).normalize();
+  const y = new THREE.Vector3().crossVectors(z, x);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
 function bez(a, c, b, t) { const u = 1 - t; return new THREE.Vector3(u * u * a.x + 2 * u * t * c.x + t * t * b.x, u * u * a.y + 2 * u * t * c.y + t * t * b.y, u * u * a.z + 2 * u * t * c.z + t * t * b.z); }
 void lerp;
