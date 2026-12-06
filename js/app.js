@@ -10,6 +10,7 @@ import { cargarRapier, Fisica } from './nucleo/fisica.js';
 import * as entorno from './nucleo/entorno.js';
 import * as ajustes from './nucleo/ajustes.js';
 import { JUEGOS } from './juegos/registro.js';
+import { Agarre, Calibrador } from './nucleo/agarre.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -103,6 +104,18 @@ function avisar(texto, segundos = 2.5) {
   aviso.mesh.visible = true; avisoHasta = A.t + segundos;
 }
 
+// ---------- ajuste de agarre ----------
+let agarres = [];   // los del juego actual
+const panelAgarre = puntero.registrar(new Panel({ ancho: 0.8, alto: 0.36, interactivo: false, nombre: 'agarre' }));
+panelAgarre.mesh.visible = false; escena.add(panelAgarre.mesh);
+const calibrador = new Calibrador(panelAgarre, entrada);
+function abrirCalibrador() {
+  cerrarPausa();
+  calibrador.empezar(agarres);
+  colocarDelante(panelAgarre.mesh, A.modo === 'pc' ? 1.1 : 0.8, A.modo === 'pc' ? 0.25 : 0.35);
+  panelAgarre.mesh.visible = true;
+}
+
 // ---------- pausa ----------
 const pausa = puntero.registrar(new Panel({ ancho: 0.9, alto: 0.86, nombre: 'pausa' }));
 pausa.mesh.visible = false; escena.add(pausa.mesh);
@@ -122,6 +135,7 @@ function pintarPausa() {
     const lista = [{ texto: 'Seguir', activo: true, fn: cerrarPausa }];
     for (const a of J.inst.acciones?.() || []) lista.push({ texto: a.texto, fn: () => { cerrarPausa(); a.fn(); } });
     lista.push({ texto: 'Personalizar', fn: () => { pausaVista = 'personalizar'; pintarPausa(); } });
+    if (agarres.length) lista.push({ texto: 'Ajustar agarre', fn: abrirCalibrador });
     if (A.modo === 'ar' && J.inst.recolocar) lista.push({ texto: 'Recolocar', fn: () => { cerrarPausa(); J.inst.recolocar(); } });
     p.botones(lista, { cols: 2, alto: 76 });
     p.espacio(8); p.subtitulo('Cambiar de juego');
@@ -153,12 +167,14 @@ function colocarDelante(obj, dist = 0.75, dy = 0) {
 
 // ---------- juegos ----------
 function contexto(def, mod, valores, raiz) {
+  const idJuego = def.id;
   return {
     THREE, escena, raiz, camara, renderer, modo: A.modo, entrada, audio, sitio, puntero,
     fisica: { cargarRapier, Fisica }, entorno, Panel, opciones: { ...valores }, mapaEntorno: ENV,
     guardarOpciones: parcial => { Object.assign(valores, parcial); ajustes.guardar(def.id, valores); },
     datos: () => ajustes.datos(def.id), guardarDatos: d => ajustes.guardarDatos(def.id, d),
     avisar, volverAlMenu, pausar: abrirPausa,
+    agarre: (id, def = {}, nombre = id) => { const a = new Agarre(`${idJuego}.${id}`, nombre, def); agarres.push(a); return a; },
     pc: { camara: (pos, mira) => { if (A.modo === 'pc') { camara.position.set(...pos); camara.lookAt(...mira); } } },
   };
 }
@@ -190,6 +206,9 @@ async function lanzar(id) {
 function descargarJuego() {
   const J = A.juego; A.juego = null;
   sitio.cancelarColocar();
+  calibrador.terminar();
+  for (const a of agarres) a.soltar(entorno.liberar);
+  agarres = [];
   if (!J) return;
   try { J.inst.destruir?.(); } catch (e) { console.error(e); }
   for (const p of [...puntero.paneles]) if (p !== menuPrincipal && p !== pausa && isDescendiente(p.mesh, J.raiz)) puntero.quitar(p);
@@ -269,6 +288,7 @@ renderer.setAnimationLoop((ms, frame) => {
   entrada.actualizar(dt, A.t);
   sitio.actualizar(frame);
   puntero.actualizar();
+  if (calibrador.activo && calibrador.paso(dt) === 'fin') calibrador.terminar();
   // menú: Y (mano izquierda) o Esc
   if (A.juego && !A.cargando && (entrada.izq.pulsado('b') || entrada.teclaPulsada('Escape'))) { if (A.pausa) cerrarPausa(); else abrirPausa(); }
   if (A.juego && !A.pausa) {
