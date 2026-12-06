@@ -35,6 +35,7 @@ export default {
 - `entorno.cargarHDRI(renderer, nombre)` → `Promise<{ entorno, fondo }>` con HDRI reales de Poly Haven (CC0) en `assets/hdri/`: `estudio`, `neutro`, `gimnasio`, `bolera`, `nave`, `atardecer`, `cielo`, `noche`, `anochecer` (ver `entorno.HDRI`). Pon `escena.environment = entorno` SIEMPRE (también en RM: da reflejos reales) y `escena.background = fondo` solo en RV (en RM el fondo es `null`). Son compartidas: no las liberes; el núcleo restaura el entorno al salir. `escena.backgroundIntensity`/`environmentIntensity` para ajustar.
 - `entorno`: `luzConSombra`, `receptorSombras` (OBLIGATORIO en RM bajo los objetos), `texturaLienzo`, `ruido2D`, `normalDesdeAltura`, `mapaDesdeEscena`, `liberar`.
 - `Panel` (UI en el mundo; ver `js/nucleo/panel.js`) y `puntero.registrar(panel)` para que sea pulsable. Para marcadores usa `new Panel({ interactivo: false })`.
+- `guardarOpciones({ id: valor })` guarda cambios de personalización hechos desde el juego (p.ej. una acción de pausa).
 - `opciones` (valores actuales), `datos()` / `guardarDatos(obj)` (récords en localStorage), `avisar(texto, s)`, `pausar()`, `volverAlMenu()`, `mapaEntorno`.
 - `pc.camara([x,y,z], [x,y,z])`: coloca la cámara en el PC (en XR no hace nada).
 

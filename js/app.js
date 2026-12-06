@@ -156,6 +156,7 @@ function contexto(def, mod, valores, raiz) {
   return {
     THREE, escena, raiz, camara, renderer, modo: A.modo, entrada, audio, sitio, puntero,
     fisica: { cargarRapier, Fisica }, entorno, Panel, opciones: { ...valores }, mapaEntorno: ENV,
+    guardarOpciones: parcial => { Object.assign(valores, parcial); ajustes.guardar(def.id, valores); },
     datos: () => ajustes.datos(def.id), guardarDatos: d => ajustes.guardarDatos(def.id, d),
     avisar, volverAlMenu, pausar: abrirPausa,
     pc: { camara: (pos, mira) => { if (A.modo === 'pc') { camara.position.set(...pos); camara.lookAt(...mira); } } },
