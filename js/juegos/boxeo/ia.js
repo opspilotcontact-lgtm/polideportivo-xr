@@ -146,7 +146,8 @@ export class IA {
       this.pos.addScaledVector(this.vel, dt);
       // no meterse dentro del jugador
       const dd = _w.copy(this.pos).setY(0).sub(_u.copy(jug.cabeza).setY(0));
-      if (dd.length() < 0.5) this.pos.addScaledVector(dd.normalize(), (0.5 - dd.length()) * 0.5 + 0.0);
+      const ld = dd.length();
+      if (ld < 0.5) this.pos.addScaledVector(ld > 1e-4 ? dd.divideScalar(ld) : dd.set(0, 0, -1), 0.5 - ld);
       // dentro de la zona (ring o habitación)
       const c = _w.copy(this.pos).sub(this.centro).setY(0);
       if (c.length() > this.radio) this.pos.copy(this.centro).add(c.setLength(this.radio)).setY(this.centro.y);

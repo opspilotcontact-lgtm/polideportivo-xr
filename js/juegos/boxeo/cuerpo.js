@@ -147,9 +147,9 @@ export function crearRival(op) {
 
   // ---------- miembros (en espacio de mundo) ----------
   const seg = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; const g = new THREE.Group(); g.add(m); miembros.add(g); return g; };
-  const geoBrazo = tubo(L_BRAZO, (t, a) => (0.047 * cx.w + 0.013 * cx.m * Math.exp(-(((t - 0.5) / 0.22) ** 2)) * Math.max(0, Math.cos(a)) ** 1.5 + 0.009 * cx.m * Math.exp(-(((t - 0.45) / 0.25) ** 2)) * Math.max(0, -Math.cos(a))) * (1 - 0.22 * t), { seg: 22, anillos: 16 });
+  const geoBrazo = tubo(L_BRAZO, (t, a) => (0.05 * cx.w + 0.013 * cx.m * Math.exp(-(((t - 0.5) / 0.22) ** 2)) * Math.max(0, Math.cos(a)) ** 1.5 + 0.009 * cx.m * Math.exp(-(((t - 0.45) / 0.25) ** 2)) * Math.max(0, -Math.cos(a))) * (1 - 0.22 * t), { seg: 22, anillos: 16 });
   const geoDeltoide = new THREE.SphereGeometry(0.056 * cx.w, 20, 14); geoDeltoide.scale(0.95, 1.6, 1.0); geoDeltoide.translate(0, 0.045, 0);
-  const geoAntebrazo = tubo(L_ANTEBRAZO, (t, a) => (0.041 * cx.w + 0.011 * cx.m * Math.exp(-(((t - 0.22) / 0.2) ** 2))) * (1 - 0.3 * t) * (1 + 0.12 * Math.abs(Math.sin(a)) * t), { seg: 20, anillos: 14 });
+  const geoAntebrazo = tubo(L_ANTEBRAZO, (t, a) => (0.044 * cx.w + 0.011 * cx.m * Math.exp(-(((t - 0.22) / 0.2) ** 2))) * (1 - 0.3 * t) * (1 + 0.12 * Math.abs(Math.sin(a)) * t), { seg: 20, anillos: 14 });
   const geoVenda = new THREE.CylinderGeometry(0.031, 0.034, 0.05, 20, 1, true).translate(0, L_ANTEBRAZO - 0.02, 0);
   const matVenda = new THREE.MeshStandardMaterial({ color: '#f4f1ea', roughness: 0.85 });
   const brazos = {};
@@ -159,13 +159,13 @@ export function crearRival(op) {
     const delt = new THREE.Mesh(geoDeltoide, piel.matPiel); delt.castShadow = true; sup.add(delt);
     const inf = seg(geoAntebrazo, piel.matPiel);
     const venda = new THREE.Mesh(geoVenda, matVenda); inf.add(venda);
-    const codo = new THREE.Mesh(new THREE.SphereGeometry(0.036 * cx.w, 14, 10), piel.matPiel); codo.castShadow = true; inf.add(codo);
+    const codo = new THREE.Mesh(new THREE.SphereGeometry(0.03 * cx.w, 14, 10), piel.matPiel); codo.castShadow = true; inf.add(codo);
     const gv = crearGuante({ color: op.guantes, pulgar: s });
     miembros.add(gv.grupo);
     brazos[L] = { s, sup, inf, guante: gv, E: new THREE.Vector3(), F: new THREE.Vector3(), centro: new THREE.Vector3(), prev: new THREE.Vector3(), rodar: 0, dirF: new THREE.Vector3(0, 0, 1) };
   }
   const geoMuslo = tubo(L_MUSLO, (t, a) => (0.078 * cx.w + 0.012 * Math.exp(-(((t - 0.35) / 0.25) ** 2)) * Math.max(0, Math.cos(a))) * (1 - 0.38 * t), { seg: 20, anillos: 12 });
-  const geoPierna = tubo(L_PIERNA, (t, a) => (0.046 * cx.w + 0.016 * cx.m * Math.exp(-(((t - 0.72) / 0.16) ** 2)) * Math.max(0, -Math.cos(a)) ** 0.8) * (1 - 0.32 * (1 - t)), { seg: 20, anillos: 16 });
+  const geoPierna = tubo(L_PIERNA, (t, a) => (0.05 * cx.w + 0.02 * cx.m * Math.exp(-(((t - 0.3) / 0.17) ** 2)) * (0.35 + 0.65 * Math.max(0, -Math.cos(a)) ** 0.8)) * (1 - 0.36 * t), { seg: 20, anillos: 16 });
   const geoPernera = tubo(0.25, (t, a) => 0.098 * cx.w * (1 + 0.1 * t) + 0.01 * Math.max(0, Math.cos(a)), { seg: 28, anillos: 4, cerrar: false });
   geoPernera.rotateX(Math.PI); geoPernera.translate(0, 0.24, 0);
   const geoBota = new THREE.CylinderGeometry(0.047, 0.05, 0.17, 24, 1, false).translate(0, 0.07, 0);
@@ -178,7 +178,7 @@ export function crearRival(op) {
     const muslo = seg(geoMuslo, piel.matPiel);
     const pern = new THREE.Mesh(geoPernera, matCalzon); pern.castShadow = true; muslo.add(pern);
     const pierna = seg(geoPierna, piel.matPiel);
-    const rodilla = new THREE.Mesh(new THREE.SphereGeometry(0.05 * cx.w, 14, 10), piel.matPiel); pierna.add(rodilla);
+    const rodilla = new THREE.Mesh(new THREE.SphereGeometry(0.043 * cx.w, 14, 10), piel.matPiel); pierna.add(rodilla);
     const bota = new THREE.Group(); miembros.add(bota);
     for (const [g, m] of [[geoBota, matBota], [geoPie, matBota], [geoCalcetin, matVenda]]) { const o = new THREE.Mesh(g, m); o.castShadow = true; bota.add(o); }
     piernas[L] = { s, muslo, pierna, bota, E: new THREE.Vector3(), F: new THREE.Vector3(), pie: new THREE.Vector3(), desde: new THREE.Vector3(), hacia: new THREE.Vector3(), fase: 1, yaw: 0 };
@@ -331,8 +331,8 @@ function actualizarRival(R, dt, t) {
   if (R.proxParpadeo <= 0) { R.parpadeo = 1; R.proxParpadeo = 1.5 + Math.random() * 4; }
   R.gesto = Math.max(0, R.gesto - dt * 2.5);
   const parp = Math.sin(Math.min(1, R.parpadeo) * Math.PI);
-  const cierreI = clamp(R.hinchazon[4] / 0.0065, 0, 0.92) + clamp(R.hinchazon[0] / 0.02, 0, 0.3);
-  const cierreD = clamp(R.hinchazon[5] / 0.0065, 0, 0.92) + clamp(R.hinchazon[1] / 0.02, 0, 0.3);
+  const cierreI = clamp((R.hinchazon[4] - 0.002) / 0.008, 0, 0.85) + clamp(R.hinchazon[0] / 0.04, 0, 0.12);
+  const cierreD = clamp((R.hinchazon[5] - 0.002) / 0.008, 0, 0.85) + clamp(R.hinchazon[1] / 0.04, 0, 0.12);
   const base = 1 - 0.25 * (P.cansancio || 0) - 0.5 * R.gesto - 0.7 * P.flojo;
   cab.u.uOjo.value.set(clamp((base - parp) * (1 - cierreI), 0, 1), clamp((base - parp) * (1 - cierreD), 0, 1));
   cab.u.uJaw.value = clamp(P.boca, 0, 1) * 0.28;

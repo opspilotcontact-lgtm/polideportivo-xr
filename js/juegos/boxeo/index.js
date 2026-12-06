@@ -273,7 +273,7 @@ class Boxeo {
   }
 
   // ---------------- jugador ----------------
-  _cabezaJugador(out) { return this.ctx.camara.getWorldPosition(out); }
+  _cabezaJugador(out) { return this.pc?.vista ? out.copy(this.pc.base) : this.ctx.camara.getWorldPosition(out); }
 
   _actualizarGuantes(dt) {
     const e = this.ctx.entrada, cam = this.ctx.camara, pc = this.ctx.modo === 'pc';
@@ -763,7 +763,12 @@ class Boxeo {
       tiempo(seg) { j.reloj = seg; },
       /** PC: cámara fija para inspeccionar (null para volver). vista([x,y,z],[x,y,z]) o vista('cara') */
       vista(pos, mira) {
-        if (pos === 'cara') { const c = j.R.alturaCabeza(), f = new THREE.Vector3(0, 0, 1).applyQuaternion(j.R.base.quaternion); pos = c.clone().addScaledVector(f, 0.38).toArray(); mira = c.toArray(); }
+        if (pos === 'cara' || pos === 'perfil' || pos === 'cuerpo') {
+          const c = j.R.alturaCabeza(), f = new THREE.Vector3(0, 0, 1).applyQuaternion(j.R.base.quaternion), l = new THREE.Vector3(1, 0, 0).applyQuaternion(j.R.base.quaternion);
+          if (pos === 'cuerpo') { c.y -= 0.55; pos = c.clone().addScaledVector(f, 1.6).addScaledVector(l, 0.5).toArray(); }
+          else pos = c.clone().addScaledVector(f, pos === 'cara' ? 0.36 : 0.15).addScaledVector(l, pos === 'perfil' ? 0.32 : 0).toArray();
+          mira = c.toArray();
+        }
         j.pc.vista = pos ? [pos, mira] : null;
       },
     };

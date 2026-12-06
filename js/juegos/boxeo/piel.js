@@ -288,9 +288,10 @@ export class DanosCara {
       const a = Math.max(0, t - m.t0), s = Math.min(1.2, m.s);
       const rojo = s * Math.exp(-a / 30), morado = s * suave(3, 35, a) * (1 - 0.45 * suave(150, 320, a)), amarillo = s * suave(50, 200, a);
       if (amarillo > 0.01) elipse(x, m.fx, m.fy, m.r * 1.5, m.r * 1.3, [205, 190, 95], 0.55 * amarillo, 0.9, 'multiply');
-      if (morado > 0.01) elipse(x, m.fx, m.fy, m.r, m.r * 0.85, [105, 60, 120], 0.85 * Math.min(1, morado), 0.85, 'multiply');
-      if (morado > 0.5) elipse(x, m.fx, m.fy, m.r * 0.5, m.r * 0.45, [70, 30, 70], 0.4 * Math.min(1, morado - 0.5), 0.9, 'multiply');
-      if (rojo > 0.01) elipse(x, m.fx, m.fy, m.r * 1.1, m.r, [215, 70, 70], 0.55 * Math.min(1, rojo), 0.85, 'multiply');
+      if (morado > 0.01) elipse(x, m.fx, m.fy, m.r, m.r * 0.85, [95, 50, 115], Math.min(1, morado * 1.1), 0.85, 'multiply');
+      if (morado > 0.4) elipse(x, m.fx, m.fy, m.r * 0.55, m.r * 0.5, [60, 25, 70], 0.6 * Math.min(1, morado - 0.4), 0.9, 'multiply');
+      if (rojo > 0.01) elipse(x, m.fx, m.fy, m.r * 1.1, m.r, [225, 60, 60], 0.8 * Math.min(1, rojo), 0.85, 'multiply');
+      if (rojo > 0.3) elipse(x, m.fx, m.fy, m.r * 0.6, m.r * 0.55, [200, 40, 50], 0.35 * Math.min(1, rojo), 0.9, 'source-over');
     }
     // cortes
     for (const c of this.cortes) {
