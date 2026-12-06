@@ -34,3 +34,15 @@ sugerencias y avisos.
 - `golpear(vel, ang)` y `saltar(k)`
 - `nuevo(semilla)`
 - `comprobar({hoyos, maxGolpes})`: juega cada hoyo con un solver voraz en un mundo Rapier aparte y dice si se completa y en cuántos golpes.
+
+## Qué está probado y qué no
+- Comprobador (`__minigolf.comprobar()`): 9/9 hoyos completables en RV (semillas 298 y 4242, temas jardín, neón y desierto)
+  y en RM con la habitación `living_room` de IWER (semilla 782, dos hoyos suben a la mesa por rampa).
+  El solver suele hacer par -1 o par: el par está calibrado para jugar con putter real, no para un solver perfecto.
+- PC: golpe con arrastre de ratón probado.
+- Sin probar en Quest real (el emulador no permite un swing creíble):
+  - el tacto del putter (fuerza ×1,55, cara y barrido)
+  - el rendimiento (~72 fps)
+  - la mano izquierda
+  - el respaldo de 3×3 m sin planos
+  El barrido cabeza-bola sí tiene prueba unitaria por JS.

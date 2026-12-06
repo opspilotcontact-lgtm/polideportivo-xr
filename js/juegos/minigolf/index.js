@@ -550,8 +550,11 @@ class Minigolf {
   actualizarMarcador(aviso = null) {
     if (!this.rec) return;
     const totalGolpes = this.golpes.reduce((a, b) => a + (b || 0), 0) + (this.golpes[this.actual] == null ? this.golpesHoyo : 0);
-    const totalPar = this.rec.hoyos.reduce((a, h, i) => a + (this.golpes[i] != null || i === this.actual ? h.def.par : 0), 0);
-    pintarMarcador(this.marcador, { hoyo: this.actual + 1, total: this.rec.hoyos.length, par: this.H?.def.par ?? 0, golpes: this.golpesHoyo, totalGolpes, totalPar: this.golpes[this.actual] == null && this.golpesHoyo === 0 ? totalPar - (this.H?.def.par ?? 0) : totalPar, aviso: aviso || `Semilla #${this.semilla}` });
+    // respecto al par: solo hoyos terminados (el hoyo en juego no cuenta hasta acabarlo)
+    const hechos = this.rec.hoyos.map((h, i) => this.golpes[i] != null ? i : -1).filter(i => i >= 0);
+    const golpesHechos = hechos.reduce((a, i) => a + this.golpes[i], 0);
+    const totalPar = hechos.reduce((a, i) => a + this.rec.hoyos[i].def.par, 0) + (totalGolpes - golpesHechos);
+    pintarMarcador(this.marcador, { hoyo: this.actual + 1, total: this.rec.hoyos.length, par: this.H?.def.par ?? 0, golpes: this.golpesHoyo, totalGolpes, totalPar, aviso: aviso || `Semilla #${this.semilla}` });
   }
 
   // ------------------------------------------------------------------ jugador (RV) y cámara (PC)
