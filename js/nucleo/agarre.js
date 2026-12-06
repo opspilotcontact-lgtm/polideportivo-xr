@@ -5,7 +5,8 @@
 //   · origen en el centro de los dedos cerrados;
 //   · −Z a lo largo de una barra empuñada, HACIA EL PULGAR (el mango del mando);
 //   · +X sale del DORSO de la mano derecha (la palma derecha mira a −X; en la izquierda al revés);
-//   · +Y aproximadamente en la dirección del brazo (de la muñeca hacia los nudillos/delante).
+//   · +Y aproximadamente hacia el brazo (el codo). Es dextrógiro: con la palma en −X y el pulgar en −Z,
+//     +Y apunta hacia atrás, así que los nudillos / la dirección del golpe van a −Y.
 // La inclinación física del mando de la Quest respecto a esos ejes no está documentada: por eso el ajuste.
 //
 // Uso en un juego:
