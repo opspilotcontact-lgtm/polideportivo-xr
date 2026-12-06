@@ -16,6 +16,15 @@ const FORMATOS = { '3x60': [3, 60], '3x120': [3, 120], '3x180': [3, 180], '6x180
 const R_GUANTE = 0.06;                                   // radio de colisión del guante
 const CENTRO_GUANTE = new THREE.Vector3(0, 0.006, -0.05); // en el espacio del guante
 const DESCANSO = 30;
+// Agarre por defecto del guante (mano DERECHA; la izquierda va en espejo), en el gripSpace de WebXR:
+// −Z a lo largo del mango hacia el pulgar, +X sale del dorso, y por tanto +Y apunta hacia el antebrazo
+// (los nudillos quedan hacia −Y). El mango de la Quest va inclinado ~35° hacia delante respecto a la
+// perpendicular del antebrazo, así que la dirección del golpe en el grip es F = (0, −cos35°, −sin35°) y
+// el «arriba» del puño (lado del pulgar) es U = (0, sin35°, −cos35°). El guante (−Z golpe, +Y dorso,
+// −X pulgar) se lleva a esos ejes con Euler YXZ = (−55°, 0°, −90°). El desplazamiento centra el puño
+// cerrado (unos 3 cm detrás de la cara de golpeo) en el origen del grip, que es el centro de los dedos.
+const INCLINACION_MANGO = 35;
+const AGARRE_GUANTE = { rot: [-(90 - INCLINACION_MANGO), 0, -90], pos: [0.004, 0.025, 0.017] };
 
 export default {
   id: 'boxeo',
@@ -82,13 +91,14 @@ class Boxeo {
     this.sangre = new Sangre(raiz); this.sangre.activa = this.op.sangre;
     // rival
     this._crearRival();
-    // guantes del jugador
+    // guantes del jugador: cuelgan del agarre (ajustable desde la pausa). Ver AGARRE_GUANTE y NOTAS.md.
+    this.ag = this.ctx.agarre('guante', AGARRE_GUANTE, 'Guantes');
     this.jug = {
       salud: 100, aguante: 100, conciencia: 100, puntos: 0,
       manos: ['izq', 'der'].map(lado => {
-        const g = crearGuante({ color: this.op.guantes, pulgar: lado === 'der' ? -1 : 1 });
-        raiz.add(g.grupo);
-        return { lado, g, pos: new THREE.Vector3(), pre: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), enfriar: 0, dentro: false, lanzando: false, primera: true, pcPrev: new THREE.Vector3() };
+        const g = crearGuante({ color: this.op.guantes, pulgar: lado === 'der' ? -1 : 1, jugador: true });
+        if (modo === 'pc') raiz.add(g.grupo); else this.ag.grupo(this.ctx.entrada[lado]).add(g.grupo);
+        return { lado, g, pos: new THREE.Vector3(), pre: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), enfriar: 0, dentro: false, lanzando: false, primera: true, pcPrev: new THREE.Vector3(), tipo: 'recto' };
       }),
       cabeza: new THREE.Vector3(), cuerpo: new THREE.Vector3(),
     };
@@ -281,11 +291,13 @@ class Boxeo {
       const mano = e[m.lado];
       m.pre.copy(m.pos);
       if (!pc) {
-        m.quat.copy(mano.quat);
-        m.g.grupo.position.copy(mano.pos); m.g.grupo.quaternion.copy(mano.quat);
-        m.pos.copy(CENTRO_GUANTE).applyQuaternion(mano.quat).add(mano.pos);
+        // el guante cuelga de ag.grupo(mano): su matriz de mundo ya lleva el ajuste del agarre
+        const g = m.g.grupo;
+        g.position.set(0, 0, 0); g.updateMatrixWorld(true);
+        g.matrixWorld.decompose(this._v, m.quat, this._w);
+        m.pos.copy(CENTRO_GUANTE).applyMatrix4(g.matrixWorld);
         mano.velocidadEn(m.pos, m.vel);
-        m.g.grupo.visible = mano.conectada;
+        g.visible = mano.conectada;
       } else this._guantePC(m, dt, cam);
       if (m.primera) { m.pre.copy(m.pos); m.primera = false; }
       m.enfriar = Math.max(0, m.enfriar - dt);
@@ -315,21 +327,30 @@ class Boxeo {
     }
     const g0 = guardia.clone().applyQuaternion(cam.quaternion).add(ojo);
     let p = g0;
-    const q = cam.quaternion.clone();
+    // mano virtual: antebrazo F y lado del pulgar U (en la cámara); guardia con el pulgar arriba-dentro
+    const F = new THREE.Vector3(-lado * 0.12, 0.22, -1), U = new THREE.Vector3(-lado * Math.sin(0.45), Math.cos(0.45), 0);
     const g = gp[m.lado];
     if (g) {
       g.t += dt;
       const fin = blanco.clone().addScaledVector(dir, 0.12);
+      let k = 0;
       if (g.t < g.ida) {
-        const k = g.t / g.ida, s = 1 - (1 - k) ** 2;
+        k = g.t / g.ida; const s = 1 - (1 - k) ** 2;
         if (g.tipo === 'recto') p = g0.clone().lerp(fin, s);
         else { const c = g0.clone().lerp(fin, 0.5).add(new THREE.Vector3(lado * 0.35, 0.05, 0.1).applyQuaternion(cam.quaternion)); p = bez(g0, c, fin, s); }
-      } else if (g.t < g.ida + g.vuelta) { const k = (g.t - g.ida) / g.vuelta; p = fin.clone().lerp(g0, k * k * (3 - 2 * k)); }
+      } else if (g.t < g.ida + g.vuelta) { k = 1 - (g.t - g.ida) / g.vuelta; p = fin.clone().lerp(g0, 1 - k * k * (3 - 2 * k)); }
       else gp[m.lado] = null;
-      if (g.tipo === 'gancho') q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), lado * 1.2));
+      const s = k * k * (3 - 2 * k);
+      if (g.tipo === 'recto') { F.lerp(dir.clone().applyQuaternion(cam.quaternion.clone().invert()), s); U.lerp(new THREE.Vector3(-lado, 0, 0), s * 0.9); }   // el directo gira el puño (palma abajo)
+      else { F.lerp(new THREE.Vector3(-lado, 0.05, -0.35), s); U.lerp(new THREE.Vector3(0, 1, 0.1), s); }                                                 // gancho: antebrazo cruzado, puño vertical
     }
-    m.g.grupo.position.copy(p).sub(CENTRO_GUANTE.clone().applyQuaternion(q));
-    m.g.grupo.quaternion.copy(q);
+    const qGrip = gripVirtual(F.applyQuaternion(cam.quaternion), U.applyQuaternion(cam.quaternion));
+    const A = this.ag.matriz(m.lado);
+    const cLoc = CENTRO_GUANTE.clone().applyMatrix4(A).applyQuaternion(qGrip);
+    const M = new THREE.Matrix4().compose(p.clone().sub(cLoc), qGrip, new THREE.Vector3(1, 1, 1)).multiply(A);
+    if (this.ctx.raiz.parent) M.premultiply(this.ctx.raiz.matrixWorld.clone().invert());
+    M.decompose(m.g.grupo.position, m.g.grupo.quaternion, this._w);
+    m.quat.copy(m.g.grupo.quaternion);
     m.pos.copy(p);
     const v = this._v.subVectors(m.pos, m.pcPrev).divideScalar(Math.max(1e-3, dt));
     m.vel.lerp(v, 0.7); m.pcPrev.copy(m.pos);
@@ -684,8 +705,10 @@ class Boxeo {
       const ax = RX + R_GUANTE * 0.85, ay = RY + R_GUANTE * 0.85, az = RZ + R_GUANTE * 0.85;
       const k = (loc.x / ax) ** 2 + (loc.y / ay) ** 2 + (loc.z / az) ** 2;
       if (k < 1) {
+        // desplaza el guante (en el espacio de su padre: el agarre en XR, la raíz en el PC)
         const fuera = loc.clone().multiplyScalar(1 / Math.sqrt(k)).applyMatrix4(R.cabezaMatriz);
-        m.g.grupo.position.add(fuera.sub(m.pos));
+        const g = m.g.grupo, origen = g.getWorldPosition(new THREE.Vector3()).add(fuera.sub(m.pos));
+        g.position.copy(g.parent.worldToLocal(origen));
       }
     }
   }
@@ -782,5 +805,18 @@ class Boxeo {
   }
 }
 
+/**
+ * Pose del grip que tendría una mano real con el antebrazo hacia F y el lado del pulgar hacia U (mundo),
+ * según los ejes del gripSpace (+X dorso de la derecha / palma de la izquierda, −Z pulgar, +Y hacia el
+ * brazo) y con el mango inclinado INCLINACION_MANGO hacia delante. Vale para las dos manos: X = F × U.
+ */
+function gripVirtual(F, U) {
+  const f = F.clone().normalize(), u = U.clone().addScaledVector(f, -U.dot(f)).normalize();
+  const a = THREE.MathUtils.degToRad(INCLINACION_MANGO);
+  const x = new THREE.Vector3().crossVectors(f, u).normalize();
+  const z = u.clone().multiplyScalar(-Math.cos(a)).addScaledVector(f, -Math.sin(a)).normalize();
+  const y = new THREE.Vector3().crossVectors(z, x);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
 function bez(a, c, b, t) { const u = 1 - t; return new THREE.Vector3(u * u * a.x + 2 * u * t * c.x + t * t * b.x, u * u * a.y + 2 * u * t * c.y + t * t * b.y, u * u * a.z + 2 * u * t * c.z + t * t * b.z); }
 void lerp;
