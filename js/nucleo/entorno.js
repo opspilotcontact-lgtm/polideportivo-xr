@@ -2,6 +2,44 @@
 // PBR, cielo/fondo en RV, receptor de sombras transparente en RM y utilidades de texturas procedurales.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+// HDRI reales (Poly Haven, CC0) en assets/hdri. Las «puresky» son solo cielo: sirven de fondo con suelo propio.
+export const HDRI = {
+  estudio: 'photo_studio_loft_hall_1k',          // vestíbulo / menú
+  neutro: 'brown_photostudio_02_1k',             // luz neutra para RM (passthrough)
+  gimnasio: 'gym_entrance_1k',                   // interior deportivo (ping pong)
+  bolera: 'warm_restaurant_night_1k',            // interior cálido nocturno (bolos)
+  nave: 'empty_warehouse_01_1k',                 // nave industrial (boxeo)
+  atardecer: 'industrial_sunset_puresky_2k',     // cielo de atardecer (basket exterior)
+  cielo: 'kloofendal_48d_partly_cloudy_puresky_2k', // cielo de día con nubes (minigolf jardín)
+  noche: 'dikhololo_night_2k',                   // noche estrellada (minigolf neón)
+  anochecer: 'qwantani_dusk_2_2k',               // anochecer en campo abierto (minigolf desierto)
+};
+const cacheHDRI = new Map();
+/**
+ * Carga un HDRI por nombre (clave de HDRI) → { entorno, fondo }:
+ *   entorno: mapa prefiltrado (PMREM) para escena.environment (reflejos y luz PBR)
+ *   fondo:   textura equirectangular para escena.background (RV)
+ * Ambas compartidas y cacheadas: NO las liberes. Si falla la descarga, devuelve el entorno neutro de estudio.
+ */
+export function cargarHDRI(renderer, nombre) {
+  const archivo = HDRI[nombre] || nombre;
+  if (!cacheHDRI.has(archivo)) {
+    cacheHDRI.set(archivo, new RGBELoader().loadAsync(new URL(`../../assets/hdri/${archivo}.hdr`, import.meta.url).href).then(tex => {
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      const pm = new THREE.PMREMGenerator(renderer);
+      const entorno = pm.fromEquirectangular(tex).texture; pm.dispose();
+      tex.userData.compartida = true; entorno.userData.compartida = true;
+      return { entorno, fondo: tex };
+    }).catch(err => {
+      console.warn('HDRI no disponible', archivo, err);
+      cacheHDRI.delete(archivo);
+      const e = mapaEntorno(renderer); return { entorno: e, fondo: null };
+    }));
+  }
+  return cacheHDRI.get(archivo);
+}
 
 export function prepararRender(renderer) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

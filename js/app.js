@@ -33,7 +33,10 @@ const audio = new Audio(camara); audio.conectar(escena);
 const sitio = new Sitio(renderer, escena, entrada);
 const puntero = new Puntero(escena, camara, entrada, audio);
 audio.buffer('clic', 0.05, golpe({ frecs: [[2400, 0.5], [3900, 0.3]], caida: 120, ruido: 0.2 }));
-const ENV = entorno.mapaEntorno(renderer);
+let ENV = entorno.mapaEntorno(renderer);         // provisional hasta que carguen los HDRI
+let ENV_VESTIBULO = ENV;
+entorno.cargarHDRI(renderer, 'neutro').then(r => { ENV = r.entorno; });
+entorno.cargarHDRI(renderer, 'estudio').then(r => { ENV_VESTIBULO = r.entorno; if (vestibulo.visible) escena.environment = ENV_VESTIBULO; });
 
 // ---------- estado ----------
 const A = {
@@ -200,6 +203,7 @@ function volverAlMenu() {
   vestibulo.visible = true; escena.background = A.modo === 'ar' ? null : new THREE.Color('#06070a');
   vestibulo.getObjectByName('cieloVestibulo').visible = A.modo !== 'ar';
   vestibulo.getObjectByName('sueloVestibulo').visible = A.modo !== 'ar';
+  escena.environment = ENV_VESTIBULO;
   colocarDelante(menuPrincipal.mesh, 1.2, -0.25);
   detalle = null; pintarMenuPrincipal();
   $('estado').textContent = 'Polideportivo · elige un juego';
