@@ -123,7 +123,7 @@ class PingPong {
     borde.position.y = F.TY; fantasma.add(borde);
     const red = new T.Mesh(new T.BoxGeometry(F.RED.mx * 2, F.RED.alto, 0.01), caja.material); red.position.y = F.TY + F.RED.alto / 2; fantasma.add(red);
     this.mesa.visible = false;
-    setTimeout(() => this.ctx.avisar('Apunta al suelo y pulsa el gatillo para colocar la mesa (stick: girar)', 6), 60);
+    setTimeout(() => this.ctx.avisar('Apunta al suelo y pulsa el gatillo', 6), 60);
     const r = await this.ctx.sitio.colocar({ sobre: 'suelo', fantasma });
     fantasma.traverse(o => { o.geometry?.dispose(); });
     if (this.destruido || !r) return;    // se salió del juego mientras colocaba
@@ -144,12 +144,12 @@ class PingPong {
       this.marcador = { J: 0, R: 0, jJ: 0, jR: 0, primerSaque: 'J' };
       this.principal = this.nuevaBola();
       this.prepararSaque();
-      this.avisarLuego(this.pc ? 'Sacas tú: Espacio (o Q) lanza la pelota · clic = golpe' : 'Sacas tú: coge la pelota con el gatillo de la otra mano y suéltala hacia arriba', 4);
+      this.avisarLuego(this.pc ? 'Saque: Espacio lanza, clic golpea' : (this.o.agarre.endsWith('-i') ? 'Saque: gatillo derecho, suelta arriba' : 'Saque: gatillo izquierdo, suelta arriba'), 4);
     } else {
       this.fase = 'peloteo';
       this.pel.lanzadas = 0; this.pel.buenas = 0; this.pel.racha = 0; this.pel.siguiente = this.t + 1.5;
       this.principal = null;
-      this.avisarLuego('Peloteo: devuelve las bolas del lanzapelotas al otro campo', 3);
+      this.avisarLuego('Peloteo: devuélvelas al otro campo', 3);
     }
     this.pintarMarcador();
   }
@@ -360,9 +360,12 @@ class PingPong {
       } else {
         const m = this.manoLibre;
         b.f.fijar([pos.x, pos.y, pos.z]); b.f.quieta = true;
-        if (m.pulsado('gatillo') && !m.ocupadaUI) { b.sujeta = true; m.vibrar(0.2, 15); }
+        if (m.pulsado('gatillo') && !m.ocupadaUI) { b.sujeta = true; m.vibrar(0.2, 15); this.velLanz = []; }
+        if (b.sujeta) { this.velLanz.push(m.vel.clone()); if (this.velLanz.length > 8) this.velLanz.shift(); }
         if (m.soltado('gatillo') && b.sujeta) {
-          const v = m.vel.clone().applyQuaternion(this.mesa.getWorldQuaternion(Q()).invert());
+          // al soltar la mano ya frena: se usa la velocidad más alta de los últimos ~100 ms
+          const pico = this.velLanz.reduce((a, x) => (x.lengthSq() > a.lengthSq() ? x : a), m.vel);
+          const v = pico.clone().applyQuaternion(this.mesa.getWorldQuaternion(Q()).invert());
           this.lanzarSaque([v.x, v.y, v.z]);
         }
       }
@@ -457,7 +460,7 @@ class PingPong {
       }
       if (this.fase !== 'juego') return;
       if (P.ultimo === e.quien) return this.finPunto(otro(e.quien), 'Doble golpe');
-      if (P.esSaque && !P.saquePrimer) return this.finPunto(P.ultimo, 'Golpeaste antes del bote');
+      if (P.esSaque && !P.saquePrimer) return this.finPunto(P.ultimo, 'Sin bote en el saque');
       if (P.botes.length === 0) {
         const sobreMesa = Math.abs(b.f.p[2]) <= F.MESA.mz && Math.abs(b.f.p[0]) <= F.MESA.mx + 0.1;
         return sobreMesa ? this.finPunto(P.ultimo, 'Volea sobre la mesa') : this.finPunto(e.quien, 'Iba fuera');
@@ -473,7 +476,7 @@ class PingPong {
       P.tUltimo = e.t;
       if (P.esSaque && !P.saquePrimer) {
         if (e.lado === P.servidor) { P.saquePrimer = true; return; }
-        return this.finPunto(receptor, 'Saque: tiene que botar primero en tu campo');
+        return this.finPunto(receptor, 'Saque sin bote propio');
       }
       if (P.botes.length === 0) {
         if (e.lado === receptor) {
@@ -499,7 +502,7 @@ class PingPong {
     this.rival.cancelar();
     this.ctx.audio.sonar('pp_punto', { volumen: ganador === 'J' ? 0.6 : 0.35, tono: ganador === 'J' ? 1 : 0.8 });
     this.registro?.push({ punto: ganador, motivo, J: m.J, R: m.R });
-    this.ultimoMotivo = `${ganador === 'J' ? 'Punto tuyo' : 'Punto del rival'} · ${motivo}`;
+    this.ultimoMotivo = `${ganador === 'J' ? 'Punto tuyo' : 'Punto rival'}: ${motivo.toLowerCase()}`;
     this.fase = 'entrePuntos'; this.tSiguiente = this.t + 1.6; this.repetir = false;
     // ¿fin de juego?
     if ((m.J >= 11 || m.R >= 11) && Math.abs(m.J - m.R) >= 2) {
@@ -510,7 +513,7 @@ class PingPong {
         this.fase = 'fin';
         const gano = m.jJ > m.jR;
         this.ctx.audio.sonar('pp_fin', { volumen: 0.6 });
-        this.ctx.avisar(gano ? '¡Has ganado el partido!' : 'Gana el rival. Pausa → Nueva partida', 5);
+        this.ctx.avisar(gano ? '¡Has ganado el partido!' : 'Gana el rival', 5);
         const d = this.ctx.datos(); d.ganados = (d.ganados || 0) + (gano ? 1 : 0); d.jugados = (d.jugados || 0) + 1; this.ctx.guardarDatos(d);
       } else {
         this.ctx.avisar(`Juego para ${g === 'J' ? 'ti' : 'el rival'} (${m.J}-${m.R})`, 2.5);
