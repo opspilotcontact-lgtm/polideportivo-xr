@@ -1,23 +1,32 @@
-// Marcador de posición: prueba del núcleo (una bola que cae con Rapier). Se sustituye por el juego real.
+// Baloncesto · tiros libres, práctica y «21» contra un rival. RV: pista de barrio al atardecer.
+// RM: cuelgas la canasta en tu pared (o la pones con poste) y la pista se pinta en tu suelo.
+import { Juego } from './juego.js';
+import { ASPECTOS } from './rival.js';
+import { PASARSE } from './reglas.js';
+
 export default {
-  id: 'basket', nombre: 'basket', descripcion: 'En construcción.',
-  opciones: [{ id: 'color', nombre: 'Color', tipo: 'color', opciones: ['#e74c3c', '#3498db', '#f1c40f'], def: '#e74c3c' }],
+  id: 'basket',
+  nombre: 'Baloncesto',
+  descripcion: `Coge con el agarre, lanza con el brazo, bota con la mano abierta. 21: de fuera de la de 3 vale 2, de dentro 1, y tras canasta tiras libres; tras un fallo hay que limpiar fuera de la de 3. A 21 exactos: si te pasas, vuelves a ${PASARSE}.`,
+  opciones: [
+    { id: 'modo', nombre: 'Modo', tipo: 'opcion', opciones: [{ v: 'libres', n: 'Tiros libres' }, { v: '21', n: '21 vs rival' }, { v: 'entreno', n: 'Práctica' }], def: 'libres' },
+    { id: 'dificultad', nombre: 'Dificultad', tipo: 'opcion', opciones: [{ v: 'facil', n: 'Fácil' }, { v: 'normal', n: 'Normal' }, { v: 'dificil', n: 'Difícil' }, { v: 'leyenda', n: 'Leyenda' }], def: 'normal' },
+    { id: 'rival', nombre: 'Rival', tipo: 'opcion', opciones: Object.entries(ASPECTOS).map(([v, a]) => ({ v, n: a.nombre })), def: 'marcos' },
+    { id: 'balon', nombre: 'Balón', tipo: 'opcion', opciones: [{ v: 'clasico', n: 'Clásico' }, { v: 'calle', n: 'Callejero' }, { v: 'tricolor', n: 'Tricolor' }, { v: 'noche', n: 'Noche' }], def: 'clasico' },
+    { id: 'altura', nombre: 'Altura del aro', tipo: 'opcion', opciones: [{ v: 3.05, n: '3,05 m' }, { v: 2.6, n: '2,60 m' }], def: 3.05 },
+    { id: 'red', nombre: 'Red', tipo: 'opcion', opciones: [{ v: 'cuerda', n: 'Cuerda' }, { v: 'cadena', n: 'Cadena' }], def: 'cuerda' },
+    { id: 'montaje', nombre: 'Canasta en RM', tipo: 'opcion', opciones: [{ v: 'pared', n: 'En la pared' }, { v: 'poste', n: 'Con poste' }], def: 'pared' },
+    { id: 'ayudas', nombre: 'Ayudas', tipo: 'si', def: true },
+  ],
   async crear(ctx) {
-    const { THREE, raiz, fisica, entorno } = ctx;
-    const R = await fisica.cargarRapier();
-    const f = new fisica.Fisica(R);
-    f.mundo.createCollider(R.ColliderDesc.cuboid(5, 0.05, 5).setTranslation(0, -0.05, 0));
-    const malla = new THREE.Mesh(new THREE.SphereGeometry(0.1, 32, 16), new THREE.MeshStandardMaterial({ color: ctx.opciones.color, roughness: 0.3 }));
-    malla.castShadow = true; raiz.add(malla);
-    raiz.add(entorno.luzConSombra({ caja: 2 }));
-    if (ctx.modo === 'ar') raiz.add(entorno.receptorSombras()); else { const s = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshStandardMaterial({ color: '#444' })); s.rotation.x = -Math.PI / 2; s.receiveShadow = true; raiz.add(s); }
-    const b = f.mundo.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0, 1.5, -1));
-    f.mundo.createCollider(R.ColliderDesc.ball(0.1).setRestitution(0.7), b);
-    f.vincular(b, malla);
+    const j = new Juego(ctx);
+    await j.iniciar();
     return {
-      actualizar(dt) { f.paso(dt); if (ctx.entrada.der.pulsado('gatillo') && !ctx.entrada.der.ocupadaUI) f.colocar(b, { x: 0, y: 1.5, z: -1 }); },
-      aplicarOpciones(v) { malla.material.color.set(v.color); },
-      destruir() { f.destruir(); },
+      actualizar: (dt, t) => j.actualizar(dt, t),
+      destruir: () => j.destruir(),
+      aplicarOpciones: (v, id) => j.aplicarOpciones(v, id),
+      acciones: () => j.acciones(),
+      recolocar: () => j.recolocar(),
     };
   },
 };
