@@ -70,7 +70,7 @@ function geometriaTorso(cx) {
   }
   for (let j = 0; j < NY; j++) for (let i = 0; i < NA; i++) {
     const a = j * (NA + 1) + i, b = a + NA + 1;
-    idx.push(a, b, a + 1, a + 1, b, b + 1);
+    idx.push(a, a + 1, b, a + 1, b + 1, b);   // antihorario visto desde fuera (antes estaba invertido y se veía la pared interior)
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -95,7 +95,7 @@ export function crearRival(op) {
   const caida = new THREE.Group(); base.add(caida);
   const miembros = new THREE.Group(); miembros.name = 'miembros'; contenedor.add(miembros);
   const piel = crearPiel({ piel: op.piel, pelo: op.pelo, colorPelo: op.colorPelo, barba: op.barba });
-  const danos = new DanosCara(piel); danos.sangre = op.sangre;
+  const danos = new DanosCara(piel); danos.sangre = op.sangre; danos.gore = op.gore ?? 1;
 
   // ---------- esqueleto del tronco ----------
   const cadera = new THREE.Bone(); cadera.position.set(0, Y_CADERA, 0);
@@ -114,7 +114,7 @@ export function crearRival(op) {
   // cuello
   const geoCuello = tubo(0.15, (t, a) => (0.066 * cx.w + 0.005 * Math.cos(a) * Math.exp(-(((t - 0.45) / 0.12) ** 2)) + 0.006 * gauss(Math.abs(Math.sin(a)), t, 0.8, 0.3, 0.3, 0.4)) * (1 + 0.15 * suave(0.3, 0, t)), { seg: 24, anillos: 10, cerrar: false });
   geoCuello.translate(0, -0.06, -0.005);
-  const mCuello = new THREE.Mesh(geoCuello, piel.matPiel); mCuello.castShadow = true; mCuello.receiveShadow = true;
+  const mCuello = new THREE.Mesh(geoCuello, piel.matCuello); mCuello.castShadow = true; mCuello.receiveShadow = true;
   cuello.add(mCuello);
 
   // cabeza

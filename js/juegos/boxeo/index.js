@@ -39,15 +39,17 @@ export default {
     { id: 'complexion', nombre: 'Complexión', tipo: 'opcion', opciones: [{ v: 'ligero', n: 'Ligero' }, { v: 'medio', n: 'Medio' }, { v: 'pesado', n: 'Pesado' }], def: 'medio' },
     { id: 'guantes', nombre: 'Tus guantes', tipo: 'color', opciones: ['#b3121b', '#1d3f9c', '#141414', '#e8e4da', '#c9961a', '#1f7a3a'], def: '#b3121b' },
     { id: 'formato', nombre: 'Asaltos', tipo: 'opcion', opciones: [{ v: '3x60', n: '3 × 1 min' }, { v: '3x120', n: '3 × 2 min' }, { v: '3x180', n: '3 × 3 min' }, { v: '6x180', n: '6 × 3 min' }], def: '3x120' },
-    { id: 'sangre', nombre: 'Sangre', tipo: 'si', def: true },
+    { id: 'sangre', nombre: 'Sangre', tipo: 'opcion', opciones: [{ v: 'no', n: 'No' }, { v: 'moderado', n: 'Moderada' }, { v: 'intenso', n: 'Intensa' }], def: 'moderado' },
   ],
   async crear(ctx) { const j = new Boxeo(ctx); await j.iniciar(); return j; },
 };
 
+/** Nivel de gore: 0 sin sangre · 1 moderado · 1.8 intenso (acepta el antiguo sí/no). */
+export function nivelGore(v) { return v === 'intenso' ? 1.8 : v === 'no' || v === false ? 0 : 1; }
 function colorPelo(piel) { return piel === TONOS[0] ? '#4a2e1c' : piel === TONOS[1] ? '#2a1c14' : '#120d0b'; }
 function opRival(o) {
   return { piel: o.piel, pelo: o.pelo, colorPelo: colorPelo(o.piel), barba: o.barba, complexion: o.complexion,
-    calzon: o.guantes === '#1d3f9c' ? '#8e1a22' : '#1d3f9c', guantes: o.guantes === '#1d3f9c' || o.guantes === '#141414' ? '#a3161f' : '#183a8f', protector: '#2b78c9', sangre: o.sangre };
+    calzon: o.guantes === '#1d3f9c' ? '#8e1a22' : '#1d3f9c', guantes: o.guantes === '#1d3f9c' || o.guantes === '#141414' ? '#a3161f' : '#183a8f', protector: '#2b78c9', sangre: nivelGore(o.sangre) > 0, gore: nivelGore(o.sangre) };
 }
 
 class Boxeo {
@@ -88,7 +90,7 @@ class Boxeo {
       this.receptor = entorno.receptorSombras(4, 4, 0.4);
       raiz.add(this.receptor);
     }
-    this.sangre = new Sangre(raiz); this.sangre.activa = this.op.sangre;
+    this.sangre = new Sangre(raiz); this.sangre.activa = this.gore > 0;
     // rival
     this._crearRival();
     // guantes del jugador: cuelgan del agarre (ajustable desde la pausa). Ver AGARRE_GUANTE y NOTAS.md.
@@ -298,6 +300,7 @@ class Boxeo {
   }
 
   // ---------------- jugador ----------------
+  get gore() { return nivelGore(this.op.sangre); }
   _cabezaJugador(out) { return this.pc?.vista ? out.copy(this.pc.base) : this.ctx.camara.getWorldPosition(out); }
 
   _actualizarGuantes(dt) {
@@ -465,7 +468,7 @@ class Boxeo {
       a.sonar('cara' + Math.floor(Math.random() * 3), { en: res.punto, volumen: Math.min(1.2, 0.25 + vImp / 7), tono: 1.08 - Math.min(0.25, vImp * 0.025) + Math.random() * 0.08 });
       mano.vibrar(Math.min(1, 0.3 + vImp / 7), Math.round(25 + vImp * 6));
       ia.recibir(D, z.ko, dir, 'cabeza', { tipo, zonaCara: z.zona, f: D / 20, punto: res.punto });
-      this._marcarCara(res.local, z, D, dir);
+      this._marcarCara(res.local, z, D, dir, m);
       this.puntosAsalto.j += D + 2;
       if (contra && D > 6) this.evento = '¡Contragolpe!';
       if (D > 16 && this.publico) a.sonar('ovacion', { volumen: Math.min(1, D / 30) });
@@ -494,7 +497,7 @@ class Boxeo {
   }
 
   /** Daño visible: moratón, hinchazón por zonas, cortes, sangre. */
-  _marcarCara(local, z, D, dir) {
+  _marcarCara(local, z, D, dir, m = null) {
     const R = this.R, dn = R.danos, f = frontal(local);
     dn.golpe(f.fx, f.fy, D / 16, this.t);
     const hinchar = (id, k = 1) => { const i = IDX_ZONA[id]; R.hinchazonObj[i] = Math.min(ZONAS[i].max, R.hinchazonObj[i] + D * 0.00022 * k); };
@@ -512,44 +515,64 @@ class Boxeo {
     }
     // cortes y sangre
     const s = L === 'I' ? 1 : -1;
-    const sangre = this.op.sangre;
+    // el gore progresa con el combate: con el daño acumulado (y el nivel elegido) la piel se abre antes
+    const G = this.gore, desgaste = clamp(1 - this.ia.salud / 100, 0, 1);
+    const umbral = (x) => x * (1.15 - 0.45 * desgaste) / Math.max(0.6, Math.sqrt(G || 1));
+    const prob = (p) => Math.min(0.95, p * (0.7 + 0.6 * desgaste) * (G > 1.2 ? 1.35 : 1));
+    const manoJ = m;
     let corte = null;
     if (z.zona === 'ceja' || z.zona === 'sien') {
       const h = R.hinchazon[IDX_ZONA['ceja' + L]];
-      if (D > 10 && (h > 0.003 || D > 19) && Math.random() < 0.55) corte = dn.corte(s * azar(0.3, 0.5), azar(0.19, 0.25), Math.min(1.2, D / 25), this.t, s * azar(-0.5, 0.1));
-    } else if (z.zona === 'boca' && D > 9 && Math.random() < 0.45) corte = dn.corte(azar(-0.15, 0.15), f.fy > -0.47 ? -0.42 : -0.53, Math.min(1, D / 25), this.t, azar(-0.3, 0.3) + Math.PI / 2);
-    else if (z.zona === 'pomulo' && D > 21 && Math.random() < 0.35) corte = dn.corte(s * 0.48, -0.15, Math.min(1, D / 28), this.t);
-    else if (z.zona === 'nariz' && D > 7) dn.sangradoNasal(D / 20);
-    if (corte && !this.cortes.includes(corte)) { this.cortes.push(corte); this.evento = corte.fy < -0.3 ? 'Labio partido' : 'Corte en la ceja'; }
-    // salpicadura si golpeas encima de una herida que sangra
-    if (sangre) {
+      if (D > umbral(10) && (h > 0.003 || D > umbral(19)) && Math.random() < prob(0.55)) corte = dn.corte(s * azar(0.3, 0.5), azar(0.19, 0.25), Math.min(1.4, D / 25), this.t, s * azar(-0.5, 0.1));
+    } else if (z.zona === 'boca' && D > umbral(9) && Math.random() < prob(0.45)) {
+      corte = dn.corte(azar(-0.15, 0.15), f.fy > -0.47 ? -0.42 : -0.53, Math.min(1.2, D / 25), this.t, azar(-0.3, 0.3) + Math.PI / 2);
+      hinchar(f.fy > -0.47 ? 'labioSup' : 'labioInf', 1.5);   // labio partido: se hincha más
+    }
+    else if (z.zona === 'pomulo' && D > umbral(21) && Math.random() < prob(0.35)) corte = dn.corte(s * 0.48, -0.15, Math.min(1.2, D / 28), this.t);
+    else if (z.zona === 'nariz' && D > umbral(7)) dn.sangradoNasal(D / 20 * (1 + desgaste));
+    // un golpe junto a un corte lo abre aunque no lo clasifique en esa zona
+    for (const c of dn.cortes) if (!corte && Math.hypot(c.fx - f.fx, c.fy - f.fy) < 0.15 && D > umbral(8)) { corte = dn.corte(c.fx, c.fy, D / 40, this.t); }
+    if (corte && !this.cortes.includes(corte)) { this.cortes.push(corte); this.evento = corte.fy < -0.3 ? 'Labio partido' : corte.fy < 0 ? 'Corte en el pómulo' : 'Corte en la ceja'; }
+    // salpicadura si golpeas encima de una herida que sangra: a la lona, a tus guantes y a su pecho
+    if (G > 0) {
       for (const c of dn.cortes) {
         if (Math.hypot(c.fx - f.fx, c.fy - f.fy) < 0.22 && c.sangra > 0.2) {
           const p = puntoCara(c.fx, c.fy, R.cab.forma, new THREE.Vector3()).applyMatrix4(R.cabezaMatriz);
-          this.sangre.emitir(p, dir.clone().multiplyScalar(1.2).add(new THREE.Vector3(0, 0.6, 0)), 3 + Math.floor(D / 5), 1.1);
+          this.sangre.emitir(p, dir.clone().multiplyScalar(1.2).add(new THREE.Vector3(0, 0.6, 0)), Math.round((3 + D / 5) * G), 1.1);
           dn.mancha(c.fx, c.fy, Math.atan2(-dir.y, dir.x) + azar(-0.3, 0.3), 0.6 + D / 30);
+          manoJ?.g.manchar(Math.min(2, (0.5 + c.sangra * 0.5) * G));
+          dn.salpicarPecho(Math.round((2 + D / 6) * G));
           this.ctx.audio.sonar('salpica', { en: p, volumen: 0.4 });
         }
       }
       if (z.zona === 'nariz' && dn.nariz.sangra > 0.5) {
         const p = puntoCara(0, -0.3, R.cab.forma, new THREE.Vector3()).applyMatrix4(R.cabezaMatriz);
-        this.sangre.emitir(p, dir.clone().multiplyScalar(0.8), 2, 0.8);
+        this.sangre.emitir(p, dir.clone().multiplyScalar(0.8), Math.round(2 * G + dn.nariz.sangra), 0.8);
+        manoJ?.g.manchar(0.5 * G);
+        if (G > 1.2) dn.salpicarPecho(2);
       }
     }
   }
 
   /** Goteo de las heridas cada fotograma. */
   _goteo(dt) {
-    if (!this.op.sangre) return;
+    const G = this.gore;
+    if (!G) return;
     const R = this.R, dn = R.danos;
     const gotear = (fx, fy, ritmo) => {
-      if (ritmo <= 0.05 || Math.random() > ritmo * dt * 1.6) return;
+      if (ritmo <= 0.05 || Math.random() > ritmo * dt * 1.6 * G) return;
       // la gota sale por debajo de la herida (la sangre baja por la cara)
       const p = puntoCara(fx * 0.9, Math.max(-0.95, fy - 0.35), R.cab.forma, new THREE.Vector3()).applyMatrix4(R.cabezaMatriz);
       this.sangre.emitir(p, R.cabezaVel.clone().multiplyScalar(0.3).add(new THREE.Vector3(0, -0.2, 0)), 1, 0.9);
     };
     for (const c of dn.cortes) gotear(c.fx, c.fy, c.sangra);
     if (dn.nariz.sangra > 0) gotear(0, -0.5, dn.nariz.sangra * 0.8);
+    // gotas que caen de la barbilla cuando los regueros llegan abajo
+    const barbilla = dn.cortes.reduce((n, c) => n + c.rastros.filter(r => r.cayo).length, 0) + dn.nariz.rastros.filter(r => r.cayo).length;
+    if (barbilla && Math.random() < barbilla * dt * 0.8 * G) {
+      const p = puntoCara(azar(-0.15, 0.15), -0.95, R.cab.forma, new THREE.Vector3()).applyMatrix4(R.cabezaMatriz);
+      this.sangre.emitir(p, R.cabezaVel.clone().multiplyScalar(0.3).add(new THREE.Vector3(0, -0.3, 0)), 1, 1);
+    }
   }
 
   // ---------------- golpes del rival ----------------
@@ -758,7 +781,12 @@ class Boxeo {
       for (const L of ['I', 'D']) { this.R.brazos[L].guante.mat.color.set(o.guantes); this.R.brazos[L].guante.matCierre.color.set(o.guantes).multiplyScalar(0.55); }
       this.R.matCalzon.color.set(o.calzon); this.R.matCalzon.sheenColor.set(o.calzon).lerp(new THREE.Color('#ffffff'), 0.55);
     }
-    if (id === 'sangre') { this.R.danos.sangre = v.sangre; this.sangre.activa = v.sangre; if (!v.sangre) { this.sangre.limpiar(); this.R.danos.limpiar(); } this.R.danos.sucio = true; }
+    if (id === 'sangre') {
+      const G = nivelGore(v.sangre);
+      this.R.danos.sangre = G > 0; this.R.danos.gore = G; this.sangre.activa = G > 0;
+      if (!G) { this.sangre.limpiar(); this.R.danos.limpiar(); for (const m of this.jug.manos) m.g.limpiar(); }
+      this.R.danos.sucio = true;
+    }
     if (id === 'piel' || id === 'pelo' || id === 'barba') {
       const o = opRival(v);
       this.R.piel.rehacer({ piel: o.piel, pelo: o.pelo, colorPelo: o.colorPelo, barba: o.barba });
@@ -776,7 +804,7 @@ class Boxeo {
     this._crearRival();
     // conserva el daño
     this.R.hinchazon = viejo.hinchazon; this.R.hinchazonObj = viejo.hinchazonObj;
-    const d = this.R.danos; Object.assign(d, { moratones: viejo.danos.moratones, cortes: viejo.danos.cortes, manchas: viejo.danos.manchas, nariz: viejo.danos.nariz, marcas: viejo.danos.marcas, sucio: true });
+    const d = this.R.danos; Object.assign(d, { moratones: viejo.danos.moratones, cortes: viejo.danos.cortes, manchas: viejo.danos.manchas, nariz: viejo.danos.nariz, marcas: viejo.danos.marcas, cuello: viejo.danos.cuello, pecho: viejo.danos.pecho, gotasPecho: viejo.danos.gotasPecho, sucio: true });
     this.R.colocar(pos, yaw); this.ia.iniciado = false;
   }
 
