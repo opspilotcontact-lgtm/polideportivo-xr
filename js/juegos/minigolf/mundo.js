@@ -70,11 +70,11 @@ export class MundoHoyo {
   zonaEn(p) {
     for (const z of this.zonas) {
       if (z.tipo === 'arena') {
-        _v.copy(p).applyMatrix4(z.inv);
-        if (Math.abs(_v.y) < 0.05 && (_v.x / z.ry) ** 2 + (_v.z / z.rx) ** 2 <= 1) return 'arena';
+        _z.copy(p).applyMatrix4(z.inv);
+        if (Math.abs(_z.y) < 0.05 && (_z.x / z.ry) ** 2 + (_z.z / z.rx) ** 2 <= 1) return 'arena';
       } else if (z.tipo === 'agua') {
-        _v.copy(p).sub(z.centro);
-        if (Math.abs(_v.dot(z.T)) < z.medioLargo && Math.abs(_v.dot(z.L)) < z.medioAncho && p.y < z.yLimite) return 'agua';
+        _z.copy(p).sub(z.centro);
+        if (Math.abs(_z.dot(z.T)) < z.medioLargo && Math.abs(_z.dot(z.L)) < z.medioAncho && p.y < z.yLimite) return 'agua';
       }
     }
     return null;
@@ -160,3 +160,4 @@ export function mundoAparte(R, datos) {
   return { mundo, mh, bola, liberar() { try { mundo.free(); } catch { /* ya */ } } };
 }
 void _m;
+const _z = new THREE.Vector3();   // temporal propio de zonaEn (no pisar _v, que usa Bola.paso)
