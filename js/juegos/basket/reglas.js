@@ -158,10 +158,10 @@ class Modo21 extends Base {
     // ¿Cabe la línea de 3? Si no (RM pequeño), se limpia desde la línea de libres.
     const arriba = c.puntoArriba(0.4), lim = j.limitar(arriba.clone());
     this.limpiarEnLibres = lim.distanceTo(arriba) > 0.25;
-    if (this.limpiarEnLibres) j.avisar('Tu salón es pequeño: se limpia y vale 2 desde la línea de libres', 4);
     j._soltarDelJugador();
     const inicio = this.limpiarEnLibres ? c.puntoLibres(0.6) : c.puntoArriba(0.7);
     j.llevarJugadorA(inicio, 'Ponte arriba, fuera de la línea');
+    if (this.limpiarEnLibres) j.avisar('Tu salón es pequeño: se limpia y vale 2 desde la línea de libres', 4);
     r_colocar(this.r, j.limitar(c.punto(0.6, (this.limpiarEnLibres ? c.dLibres : c.rTres) - 1.2, j.ySuelo)));
     j.rivalCoge();
     this.entregar('jugador', true);
