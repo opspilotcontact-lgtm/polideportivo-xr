@@ -162,7 +162,6 @@ function completar(p, rej, azar, conf) {
     const huecos = [];
     for (const t of tramos) for (let a = 0; a + def.celdas <= t.length; a++) {
       const ks = t.slice(a, a + def.celdas);
-      if (ks.some(k => usadas.has(k) || usadas.has(k - 1) && def.celdas > 1)) continue;
       if (ks.some(k => usadas.has(k))) continue;
       // no pegado al hoyo ni a la salida para los obstáculos grandes
       if (['molino', 'loop', 'puente', 'pendulo', 'puertas'].includes(id) && (ks[0] <= 1 && n > 5 || ks[ks.length - 1] >= n - 2 && n > 5)) continue;
@@ -186,10 +185,10 @@ function completar(p, rej, azar, conf) {
 
   // par
   let giros = 0; for (let k = 1; k < p.dirs.length; k++) if (p.dirs[k] !== p.dirs[k - 1]) giros++;
-  let extra = n / 6 + giros / 4 + p.rampas.length * 0.5 + p.caidas.length * 0.2;
-  for (const r of rasgos) extra += { molino: 0.5, loop: 0.6, puente: 0.6, pendulo: 0.4, puertas: 0.4, arena: 0.3, postes: 0.2, ondas: 0.1, tunel: 0.1 }[r.id] || 0;
-  if (verde === 'volcan') extra += 0.4;
-  const par = Math.max(2, Math.min(5, Math.round(1.2 + extra)));
+  let extra = n / 8 + giros / 8 + p.rampas.length * 0.25 + p.caidas.length * 0.1;
+  for (const r of rasgos) extra += { molino: 0.35, loop: 0.4, puente: 0.4, pendulo: 0.3, puertas: 0.3, arena: 0.25, postes: 0.15, ondas: 0.05, tunel: 0 }[r.id] || 0;
+  if (verde === 'volcan') extra += 0.3;
+  const par = Math.max(2, Math.min(5, Math.round(1.25 + extra)));
 
   return { celdas, rampas: p.rampas, rasgos, verde, par, giros, dificultad: conf.dificultad };
 }

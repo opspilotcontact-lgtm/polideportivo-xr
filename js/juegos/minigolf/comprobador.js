@@ -21,12 +21,13 @@ export async function comprobarRecorrido(R, rec, obtener, { maxGolpes = 10, hoyo
     r.hoyo = k + 1; r.par = rec.hoyos[k].def.par; r.ms = Math.round(performance.now() - t0);
     r.rasgos = rec.hoyos[k].def.rasgos.map(x => x.id).join(',');
     res.push(r);
-    if (log) console.log(`hoyo ${r.hoyo}: ${r.ok ? 'OK en ' + r.golpes : 'NO completado'} (par ${r.par}) [${r.rasgos}] ${r.ms} ms`);
+    if (log) console.log(`hoyo ${r.hoyo}: ${r.ok ? 'OK en ' + r.golpes : 'NO completado'} (par ${r.par}) [${r.rasgos}] ${r.ms} ms` + (r.ok ? '' : ' ' + r.traza.map(t => `${t.resultado}:${t.v}:${t.s}`).join(' ')));
   }
   return res;
 }
 
-export async function comprobarHoyo(R, C, hoyo, { maxGolpes = 10 } = {}) {
+export async function comprobarHoyo(R, C, hoyo, { maxGolpes = 10, maxMs = 45000 } = {}) {
+  const tIni = performance.now();
   const sim = mundoAparte(R, C);
   const { mundo, mh, bola } = sim;
   const ms = C.muestras.filter(m => !m.bucle);
@@ -39,7 +40,7 @@ export async function comprobarHoyo(R, C, hoyo, { maxGolpes = 10 } = {}) {
     bola.colocar(desde); t = t0;
     bola.golpear(v);
     const p = new THREE.Vector3();
-    for (let n = 0; n < 120 * 22; n++) {
+    for (let n = 0; n < 120 * 16; n++) {
       t += H; mh.cinematicosA(t); bola.paso(H, mh); mundo.step(); estadisticas.pasos++;
       bola.posicion(p);
       if (Math.hypot(p.x - copa.x, p.z - copa.z) < R_COPA - 0.002 && p.y < copa.y - R_BOLA * 0.5) return { r: 'hoyo', p, t };
@@ -52,8 +53,8 @@ export async function comprobarHoyo(R, C, hoyo, { maxGolpes = 10 } = {}) {
 
   let pos = C.salida.clone(), tReloj = 0, golpes = 0, ok = false;
   const traza = [];
-  const vels = [0.7, 1.1, 1.6, 2.2, 2.9, 3.7, 4.6, 5.6, 6.8];
-  while (golpes < maxGolpes && !ok) {
+  const vels = [0.8, 1.4, 2.2, 3.2, 4.4, 5.8];
+  while (golpes < maxGolpes && !ok && performance.now() - tIni < maxMs) {
     golpes++;
     const s0 = progreso(pos);
     const metas = [copa.clone()];
@@ -64,9 +65,11 @@ export async function comprobarHoyo(R, C, hoyo, { maxGolpes = 10 } = {}) {
     let mejor = null;
     for (const meta of metas) {
       const dir = meta.clone().sub(pos); dir.y = 0; if (dir.lengthSq() < 1e-6) continue; dir.normalize();
-      for (const off of [0, -0.12, 0.12]) {
+      for (const off of meta === metas[0] ? [0, -0.1, 0.1] : [0]) {
         const d = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), off);
-        for (const v of vels) {
+        const dCopa = Math.hypot(pos.x - copa.x, pos.z - copa.z);
+        const vs = meta === metas[0] && dCopa < 1.2 ? [0.22, 0.32, 0.45, 0.6, ...vels] : vels;
+        for (const v of vs) {
           const r = simular(pos, d.clone().multiplyScalar(v), tReloj);
           let pts;
           if (r.r === 'hoyo') pts = 1e9;

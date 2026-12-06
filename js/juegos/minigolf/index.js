@@ -62,7 +62,7 @@ class Minigolf {
     this.estado = 'cargando';
     this.tFis = 0; this.golpes = []; this.actual = 0; this.golpesHoyo = 0;
     this.construidos = []; this.efectos = [];
-    this.camYaw = 0; this.camDist = 1.4; this.camAlt = 0.75; this.camPos = new THREE.Vector3(); this.camMira = new THREE.Vector3();
+    this.camYaw = 0; this.camDist = 1.6; this.camAlt = 1.0; this.camPos = new THREE.Vector3(); this.camMira = new THREE.Vector3();
     this.ultimoReposo = new THREE.Vector3();
     this.cabezaAntes = null;
     this.mandosOcultos = ctx.modo !== 'pc';

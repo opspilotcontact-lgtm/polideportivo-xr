@@ -149,7 +149,8 @@ export function rejillaDeHabitacion(hab, { celda = 0.5, base = 0.05, max = 11, c
         if (rej.tipo[k] !== 'mesa' || o.top > rej.apoyo[k]) {
           rej.tipo[k] = 'mesa'; rej.apoyo[k] = o.top; rej.alt[k] = o.top + 0.022 - ySuelo - base;
         }
-      } else if ((o.tipo === 'mesa' && cerca > 3) || (o.tipo === 'mueble' && cerca > 0)) { rej.estado[k] = -1; }
+      } else if ((o.tipo === 'mesa' && dentroDuro > muestras.length * 0.4) || (o.tipo === 'mueble' && cerca > 0)) { rej.estado[k] = -1; }
+      // celdas que asoman bajo el borde de una mesa quedan libres: por ahí sube la rampa
     }
   }
   // paredes que pueden hacer de banda
