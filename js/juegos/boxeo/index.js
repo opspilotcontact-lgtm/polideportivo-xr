@@ -186,7 +186,7 @@ class Boxeo {
     if (this.asalto >= this.asaltos) { this._decision(); return; }
     // ¿para el médico la pelea por un corte?
     const corte = this.R.danos.cortes.reduce((m, c) => Math.max(m, c.sev), 0);
-    if (corte > 1.25 && Math.random() < 0.5) { this._terminar('KOT', 'El médico para la pelea por el corte'); return; }
+    if (corte > 1.25 && Math.random() < 0.5) { this._terminar('KOT', 'El médico para la pelea por el corte del rival: ganas'); return; }
     this.estado = 'descanso'; this.reloj = DESCANSO; this.limpio = false;
     let esq;
     if (this.ring) { const h = this.ring.medida / 2 - 0.45; esq = new THREE.Vector3(this.centro.x - h * 0.85, 0, this.centro.z - h * 0.85); }
@@ -213,7 +213,7 @@ class Boxeo {
     if (this.ia.estado !== 'ko' && this.ia.estado !== 'caido') this.ia.descanso(null);
     this._pintarMarcador(true);
     this.ctx.avisar(`${tipo} · ${texto}`, 6);
-    const d = this.ctx.datos(); d.peleas = (d.peleas || 0) + 1; if (/Ganas|KO$|^KO|KOT/.test(tipo + texto) && !/Pierdes|Te/.test(texto)) d.victorias = (d.victorias || 0) + 1; this.ctx.guardarDatos(d);
+    const d = this.ctx.datos(); d.peleas = (d.peleas || 0) + 1; if (/ganas/i.test(texto)) d.victorias = (d.victorias || 0) + 1; this.ctx.guardarDatos(d);
     if (this.publico) this.ctx.audio.sonar('ovacion', { volumen: 1 });
   }
 
@@ -764,7 +764,7 @@ class Boxeo {
         const est = j.estado; if (j.ia.estado === 'pelea') j._golpeJugador(m, { tipo: 'cabeza', local, punto, normal: nrm }, v); else return est;
       },
       estado() { return { estado: j.estado, reloj: j.reloj, asalto: j.asalto, rival: { salud: j.ia.salud, aguante: j.ia.aguante, conciencia: j.ia.conciencia, estado: j.ia.estado, caidas: j.ia.caidas }, jugador: { ...j.jug, manos: undefined }, evento: j.evento, hinchazon: j.R.hinchazon.map(x => +x.toFixed(4)) }; },
-      empezar() { if (j.estado === 'previo') j._empezarAsalto(); },
+      empezar() { if (j.estado === 'fin') j.nuevaPelea(); if (j.estado === 'previo') j._empezarAsalto(); },
       quieto(si = true) { j.ia.contraataca = !si; },
       tiempo(seg) { j.reloj = seg; },
       congelar(si = true) { j.congelado = si; },
