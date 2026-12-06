@@ -37,11 +37,18 @@ export function velocidadTiro(desde, destino, ang = null) {
 export function anguloEntrada(d, h, entrada = 46) {
   return Math.atan(Math.tan(THREE.MathUtils.degToRad(entrada)) + 2 * h / Math.max(0.3, d));
 }
-/** Velocidad para que llegue a `destino` en `T` segundos (pases). */
+/** Vuelo con gravedad y arrastre (Euler fino): posición tras T segundos. */
+function volar(p, v, T) {
+  const q = p.clone(), u = v.clone(), h = 1 / 240, k = 0.5 * 1.2 * 0.47 * Math.PI * 0.12 * 0.12 / 0.6;
+  for (let t = 0; t < T; t += h) { const s = u.length(); u.x -= k * s * u.x * h; u.z -= k * s * u.z * h; u.y -= (G + k * s * u.y) * h; q.addScaledVector(u, h); }
+  return q;
+}
+/** Velocidad para que llegue a `destino` en `T` segundos (pases), corrigiendo el arrastre por tiro de prueba. */
 export function velocidadPase(desde, destino, T) {
   const v = new THREE.Vector3().subVectors(destino, desde).divideScalar(T);
   v.y += 0.5 * G * T;
-  return v.multiplyScalar(1.03);
+  for (let i = 0; i < 3; i++) v.add(new THREE.Vector3().subVectors(destino, volar(desde, v, T)).divideScalar(T));
+  return v;
 }
 
 /** Desplazamiento del jugador en RV con stick (espacio de referencia desplazado). */
@@ -325,10 +332,17 @@ export class Juego {
   /** Pase del rival al jugador. */
   rivalPasa() {
     if (!this.rivalTieneBalon || this.rival.modo === 'pasar') return;
-    this.rival.mirarA = this.posJugador();
+    const pj = this.posJugador();
+    this.rival.mirarA = pj;
+    // primero se acerca (pases cortos y tensos) y se encara: si no, el balón le pega en el cuerpo
+    if (this.rival.pos.distanceTo(pj) > 5) { this.rival.ir(this.limitar(pj.clone().lerp(this.rival.pos, 4 / this.rival.pos.distanceTo(pj))), 2.6); this.rival.modo = 'botar'; return; }
+    const yawObj = Math.atan2(pj.x - this.rival.pos.x, pj.z - this.rival.pos.z);
+    const dy = Math.atan2(Math.sin(yawObj - this.rival.yaw), Math.cos(yawObj - this.rival.yaw));
+    if (Math.abs(dy) > 0.3) return;
+    this.rival.ir(null);
     this.rival.pasar(pos => {
       const dest = this.pechoJugador();
-      const T = THREE.MathUtils.clamp(pos.distanceTo(dest) / 6.5, 0.45, 1.1);
+      const T = THREE.MathUtils.clamp(pos.distanceTo(dest) / 6.5, 0.4, 0.8);
       this.rivalSuelta(pos, velocidadPase(pos, dest, T), new THREE.Vector3(0, 0, 0));
       this.paseA = { para: 'jugador', t: this.t };
     });
@@ -557,6 +571,8 @@ export class Juego {
     const d = bp.clone().sub(centro), dist = d.length();
     if (dist > R_BALON + radio || dist < 1e-4) return false;
     const n = d.divideScalar(dist);
+    // bote: la mano por encima empuja casi en vertical (si no, cada palmada lo desvía de lado)
+    if (mano && n.y < -0.2) { n.x *= 0.25; n.z *= 0.25; n.normalize(); }
     const vb = this.balon.vel(new THREE.Vector3());
     const vrel = velMano.clone().sub(vb).dot(n);
     if (vrel <= 0) return false;
