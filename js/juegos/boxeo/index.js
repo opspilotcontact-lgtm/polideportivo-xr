@@ -510,7 +510,7 @@ class Boxeo {
     for (let i = 1; i <= n; i++) {
       p.lerpVectors(b.prev, b.centro, i / n);
       for (const m of this.jug.manos) {
-        if (p.distanceToSquared(m.pos) < (0.085 + 0.065) ** 2) { this._golpeRecibido(g, 'bloqueo', m); return; }
+        if (p.distanceToSquared(m.pos) < (0.07 + 0.055) ** 2) { this._golpeRecibido(g, 'bloqueo', m); return; }
       }
       if (p.distanceToSquared(cab) < (0.105 + 0.065) ** 2) { this._golpeRecibido(g, 'cabeza'); return; }
       if (g.alCuerpo && p.distanceToSquared(cuerpo) < (0.18 + 0.065) ** 2) { this._golpeRecibido(g, 'cuerpo'); return; }
@@ -645,7 +645,9 @@ class Boxeo {
       j.conciencia = Math.min(40 + j.salud * 0.6, j.conciencia + dt * 6);
     }
     // IA y animación
-    this.ia.actualizar(dt, t, { cabeza: cab, manos: j.manos });
+    const adelante = this._w.set(0, 0, -1).applyQuaternion(camQ).setY(0);
+    if (this.pc.vista || adelante.lengthSq() < 1e-4) adelante.set(0, 0, -1);
+    this.ia.actualizar(dt, t, { cabeza: cab, manos: j.manos, adelante: adelante.normalize().clone() });
     this._comprobarGolpes();
     this._comprobarRival();
     this._noAtravesar();

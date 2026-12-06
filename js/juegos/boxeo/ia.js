@@ -132,7 +132,15 @@ export class IA {
       const ideal = this.golpe ? this.e.distancia - 0.1 : this.e.distancia + (cans > 0.6 ? 0.12 : 0) + (this.aturdido > 0 ? 0.15 : 0);
       const radial = clamp((dist - ideal) * 3.2, -1.2, 1.2);
       velObj.copy(aJug).multiplyScalar(radial);
-      const lateral = new THREE.Vector3(-aJug.z, 0, aJug.x).multiplyScalar(this.circulo * 0.35 * (1 - cans * 0.6));
+      // girar alrededor del jugador, pero sin salirse de su campo de visión (±30° de hacia donde mira)
+      let circ = this.circulo;
+      if (jug.adelante) {
+        const lado = -aJug.x * jug.adelante.z + aJug.z * jug.adelante.x;     // <0: el rival está a la derecha del jugador
+        const frente = -(aJug.x * jug.adelante.x + aJug.z * jug.adelante.z); // coseno del ángulo
+        if (frente < 0.87) circ = lado > 0 ? -1 : 1;                        // vuelve hacia el frente
+        if (frente < 0.5) circ *= 2.2;
+      }
+      const lateral = new THREE.Vector3(-aJug.z, 0, aJug.x).multiplyScalar(circ * 0.35 * (1 - cans * 0.6));
       velObj.add(lateral);
       if (this.aturdido > 0) velObj.add(_w.copy(this.tambaleo).multiplyScalar(Math.sin(t * 5) * 1.5)).multiplyScalar(0.7);
       velObj.multiplyScalar(d.velocidad * (1 - 0.35 * cans));
