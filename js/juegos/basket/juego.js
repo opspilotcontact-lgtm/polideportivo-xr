@@ -22,15 +22,20 @@ export const DIFICULTAD = {
 };
 
 /** Velocidad de salida para que el balón pase por `destino` con ángulo de salida `ang` (rad). Compensa el arrastre. */
-export function velocidadTiro(desde, destino, ang = THREE.MathUtils.degToRad(52)) {
+export function velocidadTiro(desde, destino, ang = null) {
   const dh = new THREE.Vector3(destino.x - desde.x, 0, destino.z - desde.z);
   const d = dh.length(), h = destino.y - desde.y;
+  if (ang === null) ang = anguloEntrada(d, h);
   if (d < 1e-3) return new THREE.Vector3(0, 4, 0);
   const den = 2 * Math.cos(ang) ** 2 * (d * Math.tan(ang) - h);
   if (den <= 0) return velocidadTiro(desde, destino, ang + 0.1);
-  const v = Math.sqrt(G * d * d / den) * (1 + 0.0055 * d);   // arrastre: ~1 % por metro
+  const v = Math.sqrt(G * d * d / den) * (1.01 + 0.0105 * d);   // arrastre: ~1 % por metro
   dh.divideScalar(d);
   return dh.multiplyScalar(v * Math.cos(ang)).setY(v * Math.sin(ang));
+}
+/** Ángulo de salida para entrar en el aro con `entrada` grados de caída (tanθ = tanβ + 2h/d). */
+export function anguloEntrada(d, h, entrada = 46) {
+  return Math.atan(Math.tan(THREE.MathUtils.degToRad(entrada)) + 2 * h / Math.max(0.3, d));
 }
 /** Velocidad para que llegue a `destino` en `T` segundos (pases). */
 export function velocidadPase(desde, destino, T) {
@@ -181,8 +186,8 @@ export class Juego {
     const R = this.R, cuerpo = this.f.mundo.createRigidBody(R.RigidBodyDesc.fixed());
     const cajas = [[(L.x0 + L.x1) / 2, L.z0 - 0.35, (L.x1 - L.x0) / 2 + 0.5, 0.05], [(L.x0 + L.x1) / 2, L.z1 + 0.35, (L.x1 - L.x0) / 2 + 0.5, 0.05], [L.x0 - 0.35, (L.z0 + L.z1) / 2, 0.05, (L.z1 - L.z0) / 2 + 0.5], [L.x1 + 0.35, (L.z0 + L.z1) / 2, 0.05, (L.z1 - L.z0) / 2 + 0.5]];
     for (const [x, z, hx, hz] of cajas) {
-      const p = campo.aMundo(new THREE.Vector3(x, 1.9, z));
-      const c = this.f.mundo.createCollider(R.ColliderDesc.cuboid(hx, 1.9, hz).setTranslation(p.x, p.y, p.z).setRotation(campo.quat).setRestitution(0.25).setActiveEvents(R.ActiveEvents.COLLISION_EVENTS), cuerpo);
+      const p = campo.aMundo(new THREE.Vector3(x, 6, z));
+      const c = this.f.mundo.createCollider(R.ColliderDesc.cuboid(hx, 6, hz).setTranslation(p.x, p.y, p.z).setRotation(campo.quat).setRestitution(0.25).setActiveEvents(R.ActiveEvents.COLLISION_EVENTS), cuerpo);
       this.etiquetas.set(c.handle, 'verja');
     }
   }
@@ -261,13 +266,13 @@ export class Juego {
   get jugadorTieneBalon() { return this.balon.sujeto?.quien === 'jugador'; }
   get rivalTieneBalon() { return this.balon.sujeto?.quien === 'rival'; }
   /** Posición del jugador (cabeza proyectada al suelo). */
-  posJugador(d = new THREE.Vector3()) { this.ctx.camara.getWorldPosition(d); d.y = this.ySuelo; return d; }
-  cabeza(d = new THREE.Vector3()) { return this.ctx.camara.getWorldPosition(d); }
+  posJugador(d = new THREE.Vector3()) { this.ctx.camara.updateMatrixWorld(); this.ctx.camara.getWorldPosition(d); d.y = this.ySuelo; return d; }
+  cabeza(d = new THREE.Vector3()) { this.ctx.camara.updateMatrixWorld(); return this.ctx.camara.getWorldPosition(d); }
   /** Punto donde se le pasa el balón al jugador (pecho). */
   pechoJugador() {
     const c = this.cabeza(), q = this.ctx.camara.getWorldQuaternion(new THREE.Quaternion());
     const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q); f.y = 0; f.normalize();
-    if (this.ctx.modo === 'pc') return this.ctx.entrada.der.pos.clone();
+    if (this.ctx.modo === 'pc') return c.addScaledVector(f, 0.45).add(new THREE.Vector3(0, -0.2, 0));
     return c.addScaledVector(f, 0.35).add(new THREE.Vector3(0, -0.4, 0));
   }
   avisar(t, s = 2.5) { this.ctx.avisar(t, s); }
@@ -344,7 +349,7 @@ export class Juego {
         const a = Math.random() * Math.PI * 2, r = (0.17 + Math.random() * 0.16) * this.dif.error;
         obj.addScaledVector(dir, Math.cos(a) * r * 1.2).addScaledVector(lado, Math.sin(a) * r * 0.7);
       }
-      const v = velocidadTiro(pos, obj, THREE.MathUtils.degToRad(libre ? 51 : 53));
+      const v = velocidadTiro(pos, obj);
       const w = new THREE.Vector3().crossVectors(new THREE.Vector3(v.x, 0, v.z).normalize(), ARRIBA).multiplyScalar(2 * Math.PI * 2.2);
       this.rivalSuelta(pos, v, w);
       this._registrarTiro('rival', this.rival.pos.clone());
@@ -539,7 +544,7 @@ export class Juego {
     if (ang < THREE.MathUtils.degToRad(22) || ang > THREE.MathUtils.degToRad(76)) return v;
     const err = new THREE.Vector3(v.x, 0, v.z).normalize().angleTo(dh.clone().normalize());
     if (err > THREE.MathUtils.degToRad(20)) return v;
-    const ideal = velocidadTiro(pos, aro, ang);
+    const ideal = velocidadTiro(pos, aro, Math.max(ang, anguloEntrada(d, aro.y - pos.y, 40)));
     const r = v.length() / ideal.length();
     if (r < 0.72 || r > 1.3) return v;
     return v.clone().lerp(ideal, 0.62);
@@ -697,7 +702,7 @@ export class Juego {
     const dirRaton = new THREE.Vector3(0, 0, -1).applyQuaternion(der.quat); dirRaton.y = 0; dirRaton.normalize();
     const d = Math.hypot(aro.x - pos.x, aro.z - pos.z);
     const destino = pos.clone().addScaledVector(dirRaton, d); destino.y = aro.y;
-    const ideal = velocidadTiro(pos, destino, THREE.MathUtils.degToRad(53));
+    const ideal = velocidadTiro(pos, destino);
     const v = ideal.multiplyScalar(0.8 + 0.4 * carga);
     this.agarre = null;
     const w = new THREE.Vector3().crossVectors(dirRaton, ARRIBA).multiplyScalar(2 * Math.PI * 2);
@@ -757,7 +762,8 @@ export class Juego {
       this.balon.llevar(this.rival.puntoBalon, q);
     }
     // manos del rival: tapones y palmeos con física de contacto
-    if (this.rival.raiz.visible && !this.rivalTieneBalon) for (const k of ['izq', 'der']) this._contactoMano(this.rival.manos[k], this.rival.velManos[k], 0.06, 'rival');
+    const recienSoltado = this.ultimoToque.quien === 'rival' && this.t - this.ultimoToque.t < 0.5;
+    if (this.rival.raiz.visible && !this.rivalTieneBalon && !recienSoltado) for (const k of ['izq', 'der']) this._contactoMano(this.rival.manos[k], this.rival.velManos[k], 0.06, 'rival');
     this.f.paso(dt);
     if (this._posLlevada && this.jugadorTieneBalon) this.balon.malla.position.copy(this._posLlevada);
     if (this.rivalTieneBalon) this.balon.malla.position.copy(this.rival.puntoBalon);
@@ -765,6 +771,11 @@ export class Juego {
     // balón perdido (fuera del mundo o encima del tablero)
     const bp = this.balon.pos(new THREE.Vector3());
     if (this.balon.libre && (bp.y < this.ySuelo - 1 || bp.distanceTo(this.campo.aro) > 45)) this.balon.colocar(this.campo.punto(0.5, 1.5, this.ySuelo + 1.2));
+    else if (this.balon.libre && bp.y < this.ySuelo + 0.5) {
+      // fuera de alcance (detrás de la verja o de un mueble): vuelve rodando a la pista
+      const lim = this.limitar(bp.clone());
+      if (Math.hypot(lim.x - bp.x, lim.z - bp.z) > 0.8) { this._fuera = (this._fuera || 0) + dt; if (this._fuera > 1.5) { this._fuera = 0; this.balon.colocar(lim.setY(this.ySuelo + R_BALON + 0.05)); } }
+    }
     if (this.balon.libre && this.balon.vel().length() < 0.05 && bp.y > this.ySuelo + 1.5) {
       this._quieto = (this._quieto || 0) + dt;
       if (this._quieto > 2.5) { this.balon.ponerVel(new THREE.Vector3(0.3, 0.5, 1.2).applyQuaternion(this.campo.quat)); this._quieto = 0; }

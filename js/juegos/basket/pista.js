@@ -93,7 +93,7 @@ export function crearBarrio(ctx, campo) {
     const h = 3 + r() * 2.5;
     troncos.push(new THREE.CylinderGeometry(0.12, 0.18, h, 7).translate(x, h / 2, z));
     for (let j = 0; j < 3; j++) {
-      const c = new THREE.IcosahedronGeometry(1.3 + r() * 0.9, 1).translate(x + (r() - 0.5) * 1.2, h + 0.4 + j * 0.7, z + (r() - 0.5) * 1.2);
+      const c = deformar(new THREE.IcosahedronGeometry(1.3 + r() * 0.9, 2), r).translate(x + (r() - 0.5) * 1.2, h + 0.4 + j * 0.7, z + (r() - 0.5) * 1.2);
       const col = new THREE.Color().setHSL(0.24 + r() * 0.06, 0.45, 0.16 + r() * 0.08);
       const cols = new Float32Array(c.attributes.position.count * 3); for (let v = 0; v < cols.length; v += 3) { const f = 0.85 + Math.random() * 0.3; cols[v] = col.r * f; cols[v + 1] = col.g * f; cols[v + 2] = col.b * f; }
       c.setAttribute('color', new THREE.BufferAttribute(cols, 3)); copas.push(c.toNonIndexed());
@@ -115,12 +115,15 @@ export function crearBarrio(ctx, campo) {
       const su = ny > 0.5 ? 0 : (nx > 0.5 ? d : w) / 12, sv = ny > 0.5 ? 0 : h / 12;
       uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
     }
-    b.rotateY(rot).translate(x, h / 2, z);
+    b.rotateY(rot).translate(x * 1.45, h / 2, z * 1.45 + 2);
+    const tinte = new THREE.Color(['#c9ad8d', '#b07a5e', '#d8c7a8', '#9c8f84', '#c49a6c', '#a86d55', '#bfb3a2'][bloques.length % 7]);
+    const col = new Float32Array(b.attributes.position.count * 3); for (let i = 0; i < col.length; i += 3) { col[i] = tinte.r; col[i + 1] = tinte.g; col[i + 2] = tinte.b; }
+    b.setAttribute('color', new THREE.BufferAttribute(col, 3));
     bloques.push(b);
   };
   ponerBloque(-30, 6, 12, 24, 18, 0); ponerBloque(31, 2, 12, 20, 24, 0); ponerBloque(0, -32, 36, 12, 15, 0);
   ponerBloque(-22, -24, 14, 12, 21, 0.6); ponerBloque(24, -26, 16, 12, 12, -0.5); ponerBloque(-6, 42, 30, 12, 18, 0); ponerBloque(26, 34, 12, 14, 27, 0.3);
-  const matB = new THREE.MeshStandardMaterial({ map: fach.map, emissiveMap: fach.emissiveMap, emissive: '#ffffff', emissiveIntensity: 1.4, roughness: 0.85 });
+  const matB = new THREE.MeshStandardMaterial({ vertexColors: true, map: fach.map, emissiveMap: fach.emissiveMap, emissive: '#ffffff', emissiveIntensity: 1.4, roughness: 0.85 });
   const blo = new THREE.Mesh(mergeGeometries(bloques), matB); blo.castShadow = false; blo.receiveShadow = true; g.add(blo);
   return { grupo: g, limites: { x0: X0 + 0.3, x1: X1 - 0.3, z0: Z0 + 0.3, z1: Z1 - 0.3 } };
 }
@@ -166,4 +169,17 @@ export function escalaParaHabitacion(campo, poligono) {
   if (!isFinite(tMin)) return 1;
   const necesario = FIBA.libres + 0.9;   // libres + sitio para tirar detrás de la línea
   return THREE.MathUtils.clamp((tMin - 0.2) / necesario, 0.45, 1);
+}
+
+/** Copa orgánica: ruido en los vértices (los vértices repetidos se desplazan igual: sin grietas). */
+function deformar(g, r) {
+  const p = g.attributes.position, v = new THREE.Vector3(), semilla = r() * 100;
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = Math.sin(v.x * 2.1 + semilla) * Math.cos(v.y * 2.7 - semilla) * Math.sin(v.z * 1.9 + semilla * 0.5);
+    v.multiplyScalar(1 + 0.22 * n); v.y *= 0.85;
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
 }

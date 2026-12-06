@@ -132,7 +132,7 @@ export function texturaPista(entorno, { ancho, fondo, z0, ppm = 100 }) {
       const dAro = Math.hypot(lx, lz - cz), dLib = Math.hypot(lx, lz - cz - F.libres);
       const uso = Math.exp(-dAro * dAro / 6) * 0.5 + Math.exp(-dLib * dLib / 1.5) * 0.35;
       const r = n(lx * 1.3, lz * 1.3, 4), fino = hash3(x, y, 5);
-      const gasto = smooth(0.62 - uso * 0.35, 0.78 - uso * 0.3, r + (fino - 0.5) * 0.08);
+      const gasto = 0.7 * smooth(0.7 - uso * 0.4, 0.86 - uso * 0.3, r + (fino - 0.5) * 0.06);
       const k = (y * W + x) * 4;
       const as = 0.26 + 0.08 * fino;
       const mancha = 0.88 + 0.12 * n(lx * 0.35 + 9, lz * 0.35, 3);
@@ -176,7 +176,7 @@ export function texturasFachada(entorno) {
   let s = 12345; const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const enc = [];
   const dibujar = (emisivo) => (ctx) => {
-    ctx.fillStyle = emisivo ? '#000' : '#b9a48c'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = emisivo ? '#000' : '#ffffff'; ctx.fillRect(0, 0, W, H);
     if (!emisivo) for (let y = 0; y < H; y += 4) { ctx.fillStyle = `rgba(0,0,0,${0.03 + 0.03 * Math.sin(y)})`; ctx.fillRect(0, y, W, 2); }
     for (let f = 0; f < filas; f++) for (let c = 0; c < cols; c++) {
       const k = f * cols + c;
